@@ -297,18 +297,21 @@ const CSS = `
 /* pre-install compat chip — on every catalog card next to Install, and in the
    skill page's header next to Install. Amber chips open the plain-language
    notes panel (.sk-caveats) under the skill page's header. */
+/* Older hosts have no warning role. Follow the shipped status hues with an
+   amber mix, and tint the fallback label toward the theme's text for contrast. */
+.sk-root { --sk-warning: var(--warning, color-mix(in hsl shorter hue, var(--danger) 76%, var(--green))); }
 .sk-compat { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 5px; padding: 4px 11px;
   border-radius: 999px; font-family: var(--font); font-size: 12.5px; font-weight: 600; border: 1px solid;
   background: none; white-space: nowrap; }
-.sk-compat.is-ok { color: var(--green-text, var(--green)); border-color: color-mix(in srgb, var(--green) 45%, transparent);
+.sk-compat.is-ok { color: var(--green-text, color-mix(in srgb, var(--green) 70%, var(--text))); border-color: color-mix(in srgb, var(--green) 45%, transparent);
   background: color-mix(in srgb, var(--green) 10%, transparent); }
-.sk-compat.is-warn { color: var(--warning-text, var(--warning)); border-color: color-mix(in srgb, var(--warning) 45%, transparent);
-  background: color-mix(in srgb, var(--warning) 10%, transparent); cursor: pointer; }
+.sk-compat.is-warn { color: var(--warning-text, color-mix(in srgb, var(--sk-warning) 45%, var(--text))); border-color: color-mix(in srgb, var(--sk-warning) 45%, transparent);
+  background: color-mix(in srgb, var(--sk-warning) 10%, transparent); cursor: pointer; }
 .sk-compat.sm { font-size: 11px; padding: 1px 8px; cursor: inherit; }
 .sk-caveats { flex: 0 0 auto; margin: 10px 16px 0; padding: 9px 12px 9px 28px; border-radius: 10px;
   font-size: 13px; line-height: 1.5;
-  border: 1px solid color-mix(in srgb, var(--warning) 35%, var(--border)); color: var(--muted);
-  background: color-mix(in srgb, var(--warning) 6%, transparent); }
+  border: 1px solid color-mix(in srgb, var(--sk-warning) 35%, var(--border)); color: var(--muted);
+  background: color-mix(in srgb, var(--sk-warning) 6%, transparent); }
 .sk-caveats li { margin: 3px 0; }
 /* variant for panels living inside the reading column (installed-skill detail) */
 .sk-caveats.in-page { width: calc(100% - 36px); max-width: 684px; margin: 12px auto 0; box-sizing: border-box; }
