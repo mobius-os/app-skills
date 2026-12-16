@@ -157,6 +157,7 @@ async function fetchCatalogIndex(fetchImpl, headers) {
   const text = await res.text()
   return {
     items: parseCatalogIndex(text),
+    fingerprint: text.match(/^<!-- sources:(.*?) -->/m)?.[1] ?? '',
     sourceCount: (text.match(/^##\s+/gm) || []).length,
     failedSources: (text.match(/^_Scan failed:/gm) || []).length,
   }
@@ -167,6 +168,20 @@ async function fetchCatalogIndex(fetchImpl, headers) {
 // load can never publish items or errors after a newer one starts.
 export function createCatalogIndexLoader({ fetchImpl, onItems }) {
   let generation = 0
+  // A degraded refresh is itself written to disk. On the next load it
+  // must not replace the complete list still held for the same sources.
+  let completeFor = null
+
+  function show(index) {
+    if (!index.sourceCount) return false
+    if (index.failedSources) {
+      if (completeFor === index.fingerprint) return true
+      if (!index.items.length) return false
+    }
+    completeFor = index.failedSources ? null : index.fingerprint
+    onItems(index.items)
+    return true
+  }
 
   async function load(headers) {
     const requestGeneration = ++generation
@@ -174,23 +189,19 @@ export function createCatalogIndexLoader({ fetchImpl, onItems }) {
 
     try {
       const cached = await fetchCatalogIndex(fetchImpl, headers)
-      if (requestGeneration !== generation) return { applied: false, ok: true, hadCache: false }
-      // A partial older index is still useful while its refresh runs. An index
-      // containing only failed scans is not a usable cache.
-      if (cached.sourceCount > 0 && (cached.items.length > 0 || cached.failedSources === 0)) {
-        hadCache = true
-        onItems(cached.items)
-      }
+      if (requestGeneration === generation) hadCache = show(cached)
     } catch {
       // No usable cache: the refresh + second read below remain the first-load path.
     }
 
+    if (requestGeneration !== generation) return { applied: false, ok: true, hadCache }
     try {
       const refresh = await fetchImpl(CATALOG_REFRESH_URL, {
         method: 'POST',
         headers: { ...headers, 'Content-Type': 'application/json' },
         body: '{}',
       })
+      if (requestGeneration !== generation) return { applied: false, ok: true, hadCache }
       if (!refresh?.ok) throw new Error(`registry refresh ${refresh?.status}`)
       const fresh = await fetchCatalogIndex(fetchImpl, headers)
       if (requestGeneration !== generation) return { applied: false, ok: true, hadCache }
@@ -199,13 +210,10 @@ export function createCatalogIndexLoader({ fetchImpl, onItems }) {
         // Do not let a rate limit or one broken source replace a complete cache.
         // On a first-ever load, a nonempty partial index remains better than no
         // registry at all and is surfaced with the refresh warning.
-        if (!hadCache && fresh.items.length > 0) {
-          hadCache = true
-          onItems(fresh.items)
-        }
+        if (!hadCache) hadCache = show(fresh)
         throw new Error(`registry refresh failed for ${fresh.failedSources} source(s)`)
       }
-      onItems(fresh.items)
+      show(fresh)
       return { applied: true, ok: true, hadCache }
     } catch (error) {
       return {

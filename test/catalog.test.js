@@ -934,3 +934,52 @@ test('assessCompat: files outside the skill dir are ignored', () => {
   const res = assessCompat(tree, DIR, OK_MD)
   assert.equal(res.ok, true)
 })
+
+test('a degraded scan cannot replace the last complete registry on the next refresh', async () => {
+  const one = '## One (o/r/skills)\n- first — First. (o/r skills/first @main)'
+  const two = '## Two (o/t/skills)\n- second — Second. (o/t skills/second @main)'
+  const partial = one + '\n## Two (o/t/skills)\n_Scan failed: unavailable_'
+  const committed = []
+  let index = one + '\n' + two
+  const loader = createCatalogIndexLoader({
+    fetchImpl: async url => {
+      if (url.endsWith('/refresh')) index = partial
+      return new Response(index)
+    },
+    onItems: items => committed.push(items.map(item => item.id)),
+  })
+  await loader.load({})
+  const next = await loader.load({})
+  assert.match(next.error.message, /failed for 1 source/)
+  assert.equal(next.hadCache, true)
+  assert.deepEqual(committed, [['first', 'second']])
+})
+
+test('an invalidated cache miss does not start a registry refresh', async () => {
+  let requests = 0
+  const loader = createCatalogIndexLoader({
+    fetchImpl: async () => {
+      requests++
+      throw new Error('offline')
+    },
+    onItems: () => assert.fail('superseded'),
+  })
+  const stale = loader.load({})
+  loader.invalidate()
+  assert.equal((await stale).applied, false)
+  assert.equal(requests, 1)
+})
+
+test('a different source configuration can still show its first partial registry', async () => {
+  let index = '<!-- sources:aaa -->\n## One (o/r/skills)\n- first — First. (o/r skills/first @main)'
+  const committed = []
+  const loader = createCatalogIndexLoader({
+    fetchImpl: async () => new Response(index),
+    onItems: items => committed.push(items.map(item => item.id)),
+  })
+  await loader.load({})
+  index = '<!-- sources:bbb -->\n## Other (o/t/skills)\n- new — New. (o/t skills/new @main)\n## Two (o/u/skills)\n_Scan failed: offline_'
+  const result = await loader.load({})
+  assert.match(result.error.message, /failed for 1 source/)
+  assert.deepEqual(committed.at(-1), ['new'])
+})
