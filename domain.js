@@ -211,6 +211,7 @@ export function createSkillsLoader({ fetchImpl }) {
       const res = await fetchImpl('/api/skills', { headers })
       if (res?.ok) {
         const data = await res.json()
+        if (!Array.isArray(data?.skills)) throw new Error('Missing installed skills list')
         const rows = mapSkillRows(data)
         return {
           applied: requestGeneration === generation,
@@ -250,17 +251,20 @@ export function createSkillsLoader({ fetchImpl }) {
 
 async function listLegacyDir(fetchImpl, path, headers) {
   const rows = []
+  const seen = new Set()
   let cursor = null
-  do {
+  while (true) {
     const suffix = cursor ? `?limit=200&cursor=${encodeURIComponent(cursor)}` : '?limit=200'
     const res = await fetchImpl(`/api/storage/shared-list/${path}${suffix}`, { headers })
     if (!res?.ok) throw new Error(`list ${res?.status}`)
     const data = await res.json()
-    rows.push(...(Array.isArray(data?.entries) ? data.entries : []))
-    cursor = typeof data?.next_cursor === 'string' && data.next_cursor
-      ? data.next_cursor
-      : null
-  } while (cursor)
+    if (!Array.isArray(data?.entries)) throw new Error('Missing directory entries')
+    rows.push(...data.entries)
+    cursor = data.next_cursor
+    if (cursor == null || cursor === '') break
+    if (typeof cursor !== 'string' || seen.has(cursor)) throw new Error('Invalid directory cursor')
+    seen.add(cursor)
+  }
   return rows
 }
 
@@ -300,7 +304,7 @@ export async function loadLegacySkills(fetchImpl, headers) {
     }
   }
 
-  const rows = await Promise.all(candidates.map(async (candidate) => {
+  async function readSkill(candidate) {
     let text = ''
     let unavailable = false
     try {
@@ -332,7 +336,16 @@ export async function loadLegacySkills(fetchImpl, headers) {
       files: null,
       unavailable,
     }
-  }))
+  }
+
+  // Each legacy row needs its own Markdown read. Avoid opening a request
+  // for every installed skill at once.
+  const rows = []
+  const batchSize = 6
+  for (let i = 0; i < candidates.length; i += batchSize) {
+    const batch = candidates.slice(i, i + batchSize)
+    rows.push(...await Promise.all(batch.map(readSkill)))
+  }
   return rows
     .filter((row) => row.id)
     .sort((a, b) => a.title.toLowerCase().localeCompare(b.title.toLowerCase()))

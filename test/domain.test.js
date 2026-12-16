@@ -574,3 +574,54 @@ test('loadLegacySkills: reads directory-shaped SKILL.md skills too', async () =>
   assert.equal(row.is_dir, true)
   assert.equal(row.title, 'PDF Tools')
 })
+
+test('a missing skill list is a failed refresh, not a confirmed empty installation', async () => {
+  const loader = createSkillsLoader({ fetchImpl: async () => Response.json({}) })
+  const result = await loader.load({})
+  assert.equal(result.applied, true)
+  assert.equal(result.ok, false)
+  assert.equal(result.rows, undefined)
+})
+
+test('a broken legacy page cannot return a successful partial list', async () => {
+  await assert.rejects(loadLegacySkills(async url => {
+    if (url.includes('cursor=')) return Response.json({ entries: null })
+    return Response.json({ entries: [], next_cursor: 'page-two' })
+  }, {}), /entries/i)
+})
+
+test('legacy directory pagination stops before revisiting a cursor', async () => {
+  let requests = 0
+  await assert.rejects(loadLegacySkills(async () => {
+    if (++requests > 3) throw new Error('extra fetch')
+    return Response.json({ entries: [], next_cursor: requests === 2 ? 'b' : 'a' })
+  }, {}), /cursor/i)
+  assert.equal(requests, 3)
+})
+
+test('legacy browsing bounds body reads and keeps a failed item without losing its siblings', async () => {
+  const entries = Array.from({ length: 42 }, (_, i) => ({ name: 'skill-' + i + '.md', type: 'file' }))
+  let active = 0, peak = 0
+  const rows = await loadLegacySkills(async url => {
+    if (url.includes('shared-list')) return Response.json({ entries })
+    peak = Math.max(peak, ++active)
+    await new Promise(setImmediate)
+    active--
+    if (url.endsWith('/skill-3.md')) throw new Error('offline')
+    return new Response('# Example')
+  }, {})
+  assert.equal(rows.length, entries.length)
+  assert.deepEqual(rows.filter(row => row.unavailable).map(row => row.id), ['skill-3'])
+  assert.ok(peak > 1 && peak <= 6, 'bounded parallel reads')
+})
+
+test('legacy browsing follows an encoded cursor to the last page', async () => {
+  const calls = []
+  const rows = await loadLegacySkills(async url => {
+    calls.push(url)
+    return Response.json(calls.length === 1 ? { entries: [], next_cursor: 'a+b=' } : { entries: [] })
+  }, {})
+  assert.deepEqual(rows, [])
+  assert.equal(calls.length, 2)
+  assert.match(calls[1], /cursor=a%2Bb%3D/)
+})
