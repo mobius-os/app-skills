@@ -211,6 +211,10 @@ export function createSkillsLoader({ fetchImpl }) {
       const res = await fetchImpl('/api/skills', { headers })
       if (res?.ok) {
         const data = await res.json()
+        if (!Array.isArray(data?.skills)) throw new Error('Missing installed skills list')
+        if (!data.skills.every((skill) => isNonEmptyString(skill?.id))) {
+          throw new Error('Invalid installed skill')
+        }
         const rows = mapSkillRows(data)
         return {
           applied: requestGeneration === generation,
@@ -226,7 +230,12 @@ export function createSkillsLoader({ fetchImpl }) {
       // platform update. A missing v2 route is a compatibility signal, not a
       // broken skill collection: retain browsing through shared storage.
       if (res?.status === 404 || res?.status === 405) {
-        const rows = await loadLegacySkills(fetchImpl, headers)
+        // The walk can take many requests; a superseded load sends no more.
+        const fetchWhileCurrent = (...args) => {
+          if (requestGeneration !== generation) throw new Error('Superseded skills load')
+          return fetchImpl(...args)
+        }
+        const rows = await loadLegacySkills(fetchWhileCurrent, headers)
         return {
           applied: requestGeneration === generation,
           ok: true,
@@ -248,20 +257,33 @@ export function createSkillsLoader({ fetchImpl }) {
   return { load, invalidate }
 }
 
+function isNonEmptyString(value) {
+  return typeof value === 'string' && value !== ''
+}
+
 async function listLegacyDir(fetchImpl, path, headers) {
   const rows = []
+  const seen = new Set()
   let cursor = null
-  do {
+  while (true) {
     const suffix = cursor ? `?limit=200&cursor=${encodeURIComponent(cursor)}` : '?limit=200'
     const res = await fetchImpl(`/api/storage/shared-list/${path}${suffix}`, { headers })
     if (!res?.ok) throw new Error(`list ${res?.status}`)
-    const data = await res.json()
-    rows.push(...(Array.isArray(data?.entries) ? data.entries : []))
-    cursor = typeof data?.next_cursor === 'string' && data.next_cursor
-      ? data.next_cursor
-      : null
-  } while (cursor)
-  return rows
+    let data = await res.json()
+    // Möbius v0.1.0 answers with one unpaginated array of files, without `type`.
+    if (cursor === null && Array.isArray(data)) {
+      data = { entries: data.map((file) => ({ ...file, type: 'file' })), next_cursor: null }
+    }
+    if (!Array.isArray(data?.entries)) throw new Error('Missing directory entries')
+    if (!data.entries.every((entry) => isNonEmptyString(entry?.name) && isNonEmptyString(entry.type))) {
+      throw new Error('Invalid directory entry')
+    }
+    rows.push(...data.entries)
+    cursor = data.next_cursor
+    if (cursor === null) return rows
+    if (!isNonEmptyString(cursor) || seen.has(cursor)) throw new Error('Invalid directory cursor')
+    seen.add(cursor)
+  }
 }
 
 // Compatibility reader for platforms that predate GET /api/skills. It returns
@@ -300,7 +322,7 @@ export async function loadLegacySkills(fetchImpl, headers) {
     }
   }
 
-  const rows = await Promise.all(candidates.map(async (candidate) => {
+  async function readSkill(candidate) {
     let text = ''
     let unavailable = false
     try {
@@ -332,7 +354,19 @@ export async function loadLegacySkills(fetchImpl, headers) {
       files: null,
       unavailable,
     }
-  }))
+  }
+
+  // Each legacy row needs its own Markdown read. Avoid opening a request
+  // for every installed skill at once; each free worker takes the next one.
+  const rows = []
+  let next = 0
+  const worker = async () => {
+    while (next < candidates.length) {
+      const index = next++
+      rows[index] = await readSkill(candidates[index])
+    }
+  }
+  await Promise.all(Array.from({ length: 6 }, worker))
   return rows
     .filter((row) => row.id)
     .sort((a, b) => a.title.toLowerCase().localeCompare(b.title.toLowerCase()))
