@@ -583,6 +583,17 @@ test('a missing skill list is a failed refresh, not a confirmed empty installati
   assert.equal(result.rows, undefined)
 })
 
+test('a skill row without an id fails the refresh instead of disappearing from the list', async () => {
+  for (const broken of [null, {}, { id: '' }, { id: 7 }]) {
+    const loader = createSkillsLoader({
+      fetchImpl: async () => Response.json({ skills: [broken, { id: 'kept' }] }),
+    })
+    const result = await loader.load({})
+    assert.equal(result.ok, false, JSON.stringify(broken))
+    assert.equal(result.rows, undefined)
+  }
+})
+
 test('a broken legacy page cannot return a successful partial list', async () => {
   await assert.rejects(loadLegacySkills(async url => {
     if (url.includes('cursor=')) return Response.json({ entries: null })
@@ -603,7 +614,7 @@ test('legacy browsing bounds body reads and keeps a failed item without losing i
   const entries = Array.from({ length: 42 }, (_, i) => ({ name: 'skill-' + i + '.md', type: 'file' }))
   let active = 0, peak = 0
   const rows = await loadLegacySkills(async url => {
-    if (url.includes('shared-list')) return Response.json({ entries })
+    if (url.includes('shared-list')) return Response.json({ entries, next_cursor: null })
     peak = Math.max(peak, ++active)
     await new Promise(setImmediate)
     active--
@@ -619,9 +630,101 @@ test('legacy browsing follows an encoded cursor to the last page', async () => {
   const calls = []
   const rows = await loadLegacySkills(async url => {
     calls.push(url)
-    return Response.json(calls.length === 1 ? { entries: [], next_cursor: 'a+b=' } : { entries: [] })
+    return Response.json(calls.length === 1 ? { entries: [], next_cursor: 'a+b=' } : { entries: [], next_cursor: null })
   }, {})
   assert.deepEqual(rows, [])
   assert.equal(calls.length, 2)
   assert.match(calls[1], /cursor=a%2Bb%3D/)
+})
+
+test('a legacy entry without a name or type fails instead of disappearing from the list', async () => {
+  const kept = { name: 'kept.md', type: 'file' }
+  for (const broken of [null, { type: 'file' }, { name: 'lost.md' }]) {
+    await assert.rejects(loadLegacySkills(async () => (
+      Response.json({ entries: [broken, kept], next_cursor: null })
+    ), {}), /entry/i, JSON.stringify(broken))
+  }
+})
+
+test('a paginated listing is complete only when its cursor is explicitly null', async () => {
+  for (const page of [{ entries: [] }, { entries: [], next_cursor: '' }]) {
+    await assert.rejects(
+      loadLegacySkills(async () => Response.json(page), {}), /cursor/i, JSON.stringify(page))
+  }
+})
+
+test('Möbius v0.1.0 bare file arrays load as a complete list, including an empty one', async () => {
+  const load = (listing) => createSkillsLoader({
+    fetchImpl: async (url) => {
+      if (url === '/api/skills') return new Response('', { status: 404 })
+      if (url.includes('shared-list')) return Response.json(listing)
+      return new Response('# Cron')
+    },
+  }).load({})
+
+  const empty = await load([])
+  assert.equal(empty.ok, true)
+  assert.deepEqual(empty.rows, [])
+
+  const one = await load([{ name: 'cron.md', size: 6, mime_type: 'text/markdown' }])
+  assert.equal(one.ok, true)
+  assert.deepEqual(one.rows.map((row) => row.title), ['Cron'])
+
+  assert.equal((await load([null])).ok, false)
+})
+
+test('a bare array cannot stand in for a later page of a paginated listing', async () => {
+  await assert.rejects(loadLegacySkills(async url => (
+    Response.json(url.includes('cursor=') ? [] : { entries: [], next_cursor: 'page-two' })
+  ), {}), /entries/i)
+})
+
+// Response bodies settle over several ticks; let every unblocked request go out.
+const settle = async () => { for (let i = 0; i < 50; i++) await new Promise(setImmediate) }
+
+test('one slow legacy read does not hold back the others or change the list order', async () => {
+  const entries = Array.from({ length: 18 }, (_, i) => ({ name: `skill-${i}.md`, type: 'file' }))
+  let reads = 0
+  let release
+  const slow = new Promise((resolve) => { release = resolve })
+  const pending = loadLegacySkills(async (url) => {
+    if (url.includes('shared-list')) return Response.json({ entries, next_cursor: null })
+    if (++reads === 1) await slow
+    return new Response('# Same title')
+  }, {})
+  await settle()
+  assert.equal(reads, 18)
+  release()
+  assert.deepEqual((await pending).map((row) => `${row.id}.md`), entries.map((entry) => entry.name))
+})
+
+test('a superseded legacy load sends no further requests', async () => {
+  const entries = Array.from({ length: 18 }, (_, i) => ({ name: `skill-${i}`, type: 'directory' }))
+  const isChildListing = (url) => url.includes('shared-list/skills/skill-')
+  const isBody = (url) => url.includes('/shared/skills/')
+  for (const isSlow of [isChildListing, isBody]) {
+    const calls = []
+    let release
+    const slow = new Promise((resolve) => { release = resolve })
+    const loader = createSkillsLoader({
+      fetchImpl: async (url) => {
+        calls.push(url)
+        if (url === '/api/skills') return new Response('', { status: 404 })
+        if (isSlow(url)) await slow
+        if (isBody(url)) return new Response('# Example')
+        return Response.json({
+          entries: isChildListing(url) ? [{ name: 'SKILL.md', type: 'file' }] : entries,
+          next_cursor: null,
+        })
+      },
+    })
+    const obsolete = loader.load({})
+    await settle()
+    assert.ok(calls.some(isSlow))
+    const sent = calls.length
+    loader.invalidate()
+    release()
+    assert.equal((await obsolete).applied, false)
+    assert.equal(calls.length, sent)
+  }
 })
