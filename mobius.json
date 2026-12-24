@@ -33,5 +33,25 @@
     "reads": false,
     "writes": "none",
     "execution": "none"
+  },
+  "store": {
+    "category": "productivity",
+    "tagline": "Browse the playbooks behind your agent.",
+    "description": "Browse and search your agent's skills, the SKILL.md guides that shape what it can do. Tap any skill to read it, install more from public skill catalogs, or ask your agent to create or edit one.",
+    "keywords": [
+      "skills",
+      "agent instructions",
+      "docs",
+      "procedures",
+      "playbooks",
+      "agents"
+    ],
+    "screenshots": [
+      {
+        "src": "static/store/skills-screen.webp",
+        "alt": "Standalone Skills app screen",
+        "label": "Browse and search the playbooks behind your agent."
+      }
+    ]
   }
 }
