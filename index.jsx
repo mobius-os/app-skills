@@ -118,8 +118,8 @@ const CSS = `
   background: var(--surface-2, var(--surface)); color: var(--text); }
 .sk-title { margin: 0; font-size: 18px; font-weight: 700; letter-spacing: 0; }
 .sk-subtitle { display: block; margin-top: 1px; font-size: 12px; color: var(--muted); }
-.sk-iconbtn { position: relative; flex: 0 0 auto; width: 44px; height: 44px; display: inline-flex; align-items: center;
-  justify-content: center; border-radius: 10px; border: 1px solid var(--border); background: var(--surface);
+.sk-iconbtn { position: relative; flex: 0 0 auto; width: 36px; height: 36px; display: inline-flex; align-items: center;
+  justify-content: center; border-radius: 9px; border: 1px solid var(--border); background: var(--surface);
   color: var(--text); cursor: pointer; transition: background .14s ease, transform .1s ease; }
 /* custom tooltip — faster than the native title (~0.15s vs ~1s) and stylable */
 .sk-tip { position: absolute; top: calc(100% + 6px); right: 0; z-index: 30; pointer-events: none;
@@ -132,6 +132,8 @@ const CSS = `
   .sk-iconbtn:hover .sk-tip { opacity: 1; transform: none; }
   .sk-iconbtn:hover:not(:disabled) { background: var(--hover-wash, color-mix(in srgb, var(--text) 6%, var(--surface))); }
 }
+/* Icon-only buttons: a 36px visible box, a 44px hit area. */
+.sk-iconbtn::after, .sk-back::after, .sk-copybtn::after { content: ''; position: absolute; inset: -4px; }
 .sk-iconbtn:active { transform: scale(0.94); }
 .sk-iconbtn:disabled { opacity: 0.5; cursor: default; }
 .sk-iconbtn svg { width: 18px; height: 18px; }
@@ -144,7 +146,7 @@ const CSS = `
 .sk-searchwrap { position: sticky; top: 0; z-index: 5; padding: 12px 16px 8px; background: var(--bg); }
 .sk-search { position: relative; display: flex; align-items: center; }
 .sk-search svg { position: absolute; left: 12px; width: 17px; height: 17px; color: var(--muted); pointer-events: none; }
-.sk-input { width: 100%; box-sizing: border-box; min-height: 44px; padding: 11px 14px 11px 38px;
+.sk-input { width: 100%; box-sizing: border-box; min-height: 40px; padding: 8px 14px 8px 38px;
   background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 10px;
   outline: none; font-family: var(--font); font-size: 16px;
   transition: border-color .15s ease, box-shadow .15s ease; }
@@ -225,9 +227,7 @@ const CSS = `
 .sk-empty-text { margin: 0; font-size: 14px; line-height: 1.6; max-width: 30ch; }
 .sk-spinner { width: 26px; height: 26px; border-radius: 50%; border: 2.5px solid var(--border);
   border-top-color: var(--accent); animation: sk-spin 0.8s linear infinite; }
-.sk-retry { margin-top: 6px; min-height: 44px; padding: 10px 18px; border-radius: 10px; border: 1px solid var(--border);
-  background: transparent; color: var(--text); font-family: var(--font); font-weight: 500; font-size: 14px; cursor: pointer; }
-@media (hover: hover) { .sk-retry:hover { background: var(--hover-wash, color-mix(in srgb, var(--text) 6%, transparent)); } }
+.sk-retry { margin-top: 6px; }
 
 /* mobius-ui:SyncPill v2 — keep in sync; library candidate. SILENT WHEN HEALTHY:
    not mounted while online (never "Saving" / pending counts); plain "Offline"
@@ -251,8 +251,8 @@ const CSS = `
    (measured clip at 320px). min-width lets the breadcrumb keep a usable width
    rather than collapsing to zero as the actions squeeze it. */
 .sk-detail-actions { flex: 0 0 auto; margin-left: auto; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.sk-back { flex: 0 0 auto; min-width: 40px; min-height: 40px; display: inline-flex; align-items: center;
-  justify-content: center; border: 0; border-radius: 10px; background: transparent; color: var(--muted);
+.sk-back { position: relative; flex: 0 0 auto; width: 36px; height: 36px; display: inline-flex; align-items: center;
+  justify-content: center; border: 0; border-radius: 9px; background: transparent; color: var(--muted);
   font-family: var(--font); cursor: pointer; transition: background .15s, color .15s; }
 @media (hover: hover) { .sk-back:hover { color: var(--text); background: var(--hover-wash, color-mix(in srgb, var(--text) 6%, transparent)); } }
 .sk-back svg { width: 18px; height: 18px; }
@@ -283,7 +283,7 @@ const CSS = `
    app-wide, then re-lock controls so taps never select button labels. */
 .sk-root { -webkit-user-select: text; user-select: text; }
 .sk-root button { -webkit-user-select: none; user-select: none; }
-.sk-copybtn { flex: 0 0 auto; width: 36px; height: 36px; display: inline-flex; align-items: center;
+.sk-copybtn { position: relative; flex: 0 0 auto; width: 36px; height: 36px; display: inline-flex; align-items: center;
   justify-content: center; border: none; border-radius: 8px; background: none; color: var(--muted);
   cursor: pointer; transition: background .14s ease, color .14s ease; }
 @media (hover: hover) { .sk-copybtn:hover:not(:disabled) { background: var(--hover-wash, color-mix(in srgb, var(--text) 6%, transparent)); color: var(--text); } }
@@ -342,16 +342,20 @@ const CSS = `
   gap: 8px; flex-wrap: wrap; word-break: break-word; }
 .sk-carddesc { margin: 0 0 10px; font-size: 13.5px; color: var(--muted); line-height: 1.5; }
 .sk-cardbtns { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-.sk-btn { min-height: 44px; padding: 8px 16px; border-radius: 10px; border: 0;
-  background: var(--btn-fill, var(--surface-2)); color: var(--text); font-family: var(--font); font-size: 13.5px;
-  font-weight: 700; cursor: pointer; transition: background .14s ease;
-  box-shadow: inset 0 0 0 1px var(--btn-edge, color-mix(in srgb, var(--text) 12%, transparent)); }
-.sk-btn:disabled { opacity: 0.5; cursor: default; }
-.sk-btn.ghost { background: transparent; color: var(--text); font-weight: 500; text-decoration: none; display: inline-flex;
-  align-items: center; gap: 6px; box-shadow: inset 0 0 0 1px var(--border); }
+/* Möbius's question-block Submit size for every text button, at natural width; a coarse pointer
+   gets a 44px band. .ghost and .sk-retry are the outlined secondary. */
+.sk-btn, .sk-retry { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  width: fit-content; min-height: var(--card-action-height, 36px); padding: 0 var(--card-action-pad, 16px);
+  border: 1px solid var(--btn-edge, color-mix(in srgb, var(--text) 12%, transparent)); border-radius: var(--card-action-radius, 9px);
+  background: var(--btn-fill, var(--surface-2)); color: var(--text);
+  font: 600 var(--card-action-font, 14px)/1.2 var(--font); white-space: nowrap; text-decoration: none;
+  cursor: pointer; transition: background .14s ease; }
+@media (any-pointer: coarse) { .sk-btn::after, .sk-retry::after { content: ''; position: absolute; inset: -5px 0; } }
+.sk-btn:disabled, .sk-retry:disabled { opacity: 0.5; cursor: default; }
+.sk-btn.ghost, .sk-retry { background: transparent; border-color: var(--border); }
 @media (hover: hover) {
   .sk-btn:hover:not(:disabled) { background: var(--btn-fill-hover, color-mix(in srgb, var(--surface-2) 88%, var(--text))); }
-  .sk-btn.ghost:hover:not(:disabled) { background: var(--hover-wash, color-mix(in srgb, var(--text) 6%, transparent)); }
+  .sk-btn.ghost:hover:not(:disabled), .sk-retry:hover:not(:disabled) { background: var(--hover-wash, color-mix(in srgb, var(--text) 6%, transparent)); }
 }
 .sk-btn.ghost svg { width: 15px; height: 15px; }
 
