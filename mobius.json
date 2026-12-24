@@ -43,7 +43,9 @@
       "agent instructions",
       "docs",
       "procedures",
-      "playbooks"
+      "playbooks",
+      "catalogs",
+      "install"
     ],
     "screenshots": [
       {
