@@ -104,19 +104,22 @@ const CSS = `
 /* mobius-ui:Header v1 — keep in sync; library candidate. */
 .sk-header { flex: 0 0 auto; display: flex; align-items: center; gap: 12px; min-height: 48px;
   padding: 0; background: var(--bg); }
-.sk-header-inner { width: 100%; max-width: 760px; margin-inline: auto; display: flex; align-items: center; gap: 12px;
-  padding: max(12px, env(safe-area-inset-top)) 16px 12px; border-bottom: 1px solid var(--border); }
+/* The divider is inset to the content column: 16px margins on a phone, the
+   same 728px line the detail header draws inside the 760px rail. */
+.sk-header-inner { flex: 1 1 auto; min-width: 0; max-width: 760px; margin-inline: max(16px, calc((100% - 728px) / 2));
+  display: flex; align-items: center; gap: 12px;
+  padding: max(12px, env(safe-area-inset-top)) 0 12px; border-bottom: 1px solid var(--border); }
 .sk-brand { display: flex; align-items: center; gap: 11px; min-width: 0; flex: 1; }
 .sk-mark { flex: 0 0 auto; width: 34px; height: 34px; border-radius: 8px; display: flex;
-  align-items: center; justify-content: center; overflow: hidden; color: var(--accent); }
+  align-items: center; justify-content: center; overflow: hidden; color: var(--text); }
 .sk-mark img { width: 100%; height: 100%; border-radius: inherit; object-fit: cover; display: block; }
 .sk-mark-fallback { width: 34px; height: 34px; border-radius: 8px; display: none;
   align-items: center; justify-content: center; font-size: 32px; font-weight: 700; line-height: 1;
-  background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); }
+  background: var(--surface-2, var(--surface)); color: var(--text); }
 .sk-title { margin: 0; font-size: 18px; font-weight: 700; letter-spacing: 0; }
 .sk-subtitle { display: block; margin-top: 1px; font-size: 12px; color: var(--muted); }
-.sk-iconbtn { position: relative; flex: 0 0 auto; width: 44px; height: 44px; display: inline-flex; align-items: center;
-  justify-content: center; border-radius: 10px; border: 1px solid var(--border); background: var(--surface);
+.sk-iconbtn { position: relative; flex: 0 0 auto; width: 36px; height: 36px; display: inline-flex; align-items: center;
+  justify-content: center; border-radius: 9px; border: 1px solid var(--border); background: var(--surface);
   color: var(--text); cursor: pointer; transition: background .14s ease, transform .1s ease; }
 /* custom tooltip — faster than the native title (~0.15s vs ~1s) and stylable */
 .sk-tip { position: absolute; top: calc(100% + 6px); right: 0; z-index: 30; pointer-events: none;
@@ -124,13 +127,18 @@ const CSS = `
   padding: 5px 10px; font-size: 12px; font-weight: 400; line-height: 1.35; white-space: nowrap;
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18); opacity: 0; transform: translateY(-2px);
   transition: opacity .12s ease .15s, transform .12s ease .15s; }
-.sk-iconbtn:hover .sk-tip,
 .sk-iconbtn:focus-visible .sk-tip { opacity: 1; transform: none; }
+@media (hover: hover) {
+  .sk-iconbtn:hover .sk-tip { opacity: 1; transform: none; }
+  .sk-iconbtn:hover:not(:disabled) { background: var(--hover-wash, color-mix(in srgb, var(--text) 6%, var(--surface))); }
+}
+/* Icon-only buttons: a 36px visible box, a 44px hit area. */
+.sk-iconbtn::after, .sk-back::after, .sk-copybtn::after { content: ''; position: absolute; inset: -4px; }
 .sk-iconbtn:active { transform: scale(0.94); }
 .sk-iconbtn:disabled { opacity: 0.5; cursor: default; }
 .sk-iconbtn svg { width: 18px; height: 18px; }
 .sk-iconbtn.is-spinning svg { animation: sk-spin 0.9s linear infinite; }
-.sk-iconbtn.is-armed { border-color: var(--danger); color: var(--danger); }
+.sk-iconbtn.is-armed { border-color: var(--danger); color: var(--danger-text, var(--danger)); }
 @keyframes sk-spin { to { transform: rotate(360deg); } }
 /* /mobius-ui:Header */
 
@@ -138,12 +146,12 @@ const CSS = `
 .sk-searchwrap { position: sticky; top: 0; z-index: 5; padding: 12px 16px 8px; background: var(--bg); }
 .sk-search { position: relative; display: flex; align-items: center; }
 .sk-search svg { position: absolute; left: 12px; width: 17px; height: 17px; color: var(--muted); pointer-events: none; }
-.sk-input { width: 100%; box-sizing: border-box; min-height: 44px; padding: 11px 14px 11px 38px;
+.sk-input { width: 100%; box-sizing: border-box; min-height: 40px; padding: 8px 14px 8px 38px;
   background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 10px;
   outline: none; font-family: var(--font); font-size: 16px;
   transition: border-color .15s ease, box-shadow .15s ease; }
 .sk-input:focus,
-.sk-input:focus-visible { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-dim); }
+.sk-input:focus-visible { border-color: var(--focus-edge, color-mix(in srgb, var(--text) 40%, var(--border))); box-shadow: 0 0 0 1px var(--focus-edge, color-mix(in srgb, var(--text) 40%, var(--border))); }
 
 /* list */
 .sk-list { display: flex; flex-direction: column; padding: 4px 12px 32px; }
@@ -162,15 +170,16 @@ const CSS = `
   color: var(--text); font-family: var(--font); cursor: pointer; }
 .sk-row:last-child { border-bottom: none; }
 .sk-row:active { background: color-mix(in srgb, var(--text) 5%, transparent); }
+@media (hover: hover) { .sk-row:hover { background: var(--hover-wash, color-mix(in srgb, var(--text) 4%, transparent)); } }
 .sk-rowicon { flex: 0 0 auto; width: 40px; height: 40px; border-radius: 20px; display: flex;
   align-items: center; justify-content: center; font-size: 18px;
-  background: color-mix(in srgb, var(--accent) 12%, transparent); }
+  background: var(--surface-2, var(--surface)); }
 .sk-rowbody { flex: 1; min-width: 0; }
 .sk-rowname { display: block; font-size: 16px; font-weight: 650; letter-spacing: 0; word-break: break-word; }
 .sk-rowslug { display: block; font-size: 12px; color: var(--muted); font-family: var(--mono); margin-top: 1px; }
 .sk-rowdesc { margin-top: 4px; font-size: 13.5px; line-height: 1.5; color: var(--muted);
   display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-.sk-rowtag { display: inline-block; margin-top: 5px; font-size: 11px; font-weight: 600; color: var(--danger);
+.sk-rowtag { display: inline-block; margin-top: 5px; font-size: 12px; font-weight: 600; color: var(--danger-text, var(--danger));
   padding: 1px 7px; border-radius: 999px; border: 1px solid var(--danger); }
 .sk-chev { flex: 0 0 auto; align-self: center; color: var(--muted); opacity: 0.6; }
 .sk-chev svg { width: 18px; height: 18px; }
@@ -178,14 +187,14 @@ const CSS = `
 
 /* provenance + usage chips (rows and detail) */
 .sk-provrow { display: flex; align-items: center; gap: 7px; margin-top: 6px; flex-wrap: wrap; min-width: 0; }
-.sk-prov { font-size: 11px; font-weight: 600; padding: 1px 8px; border-radius: 999px;
+.sk-prov { font-size: 12px; font-weight: 600; padding: 1px 8px; border-radius: 999px;
   border: 1px solid var(--border); color: var(--muted); max-width: 100%;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sk-prov.seed { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 50%, transparent); }
+.sk-prov.seed { color: var(--text); border-color: color-mix(in srgb, var(--text) 30%, var(--border)); }
 .sk-prov.installed { color: var(--green-text, var(--green)); border-color: color-mix(in srgb, var(--green) 55%, transparent); }
-.sk-prov.available { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 50%, transparent); }
-.sk-uses { font-size: 11px; color: var(--muted); white-space: nowrap; }
-.sk-srclink { font-size: 11px; font-weight: 600; color: var(--accent); text-decoration: none;
+.sk-prov.available { color: var(--text); border-color: color-mix(in srgb, var(--text) 30%, var(--border)); }
+.sk-uses { font-size: 12px; color: var(--muted); white-space: nowrap; }
+.sk-srclink { font-size: 12px; font-weight: 600; color: inherit; text-decoration: underline; text-underline-offset: 2px;
   white-space: nowrap; }
 .sk-detailmeta { display: flex; align-items: center; gap: 7px; flex-wrap: wrap;
   max-width: 760px; margin: 0 auto; padding: 14px 18px 0; }
@@ -201,10 +210,10 @@ const CSS = `
   border-bottom: 1px solid var(--border-light, var(--border)); }
 .sk-app-row:last-child { border-bottom: none; }
 .sk-app-icon { flex: 0 0 auto; width: 40px; height: 40px; border-radius: 10px; overflow: hidden;
-  background: color-mix(in srgb, var(--accent) 12%, transparent); }
+  background: var(--surface-2, var(--surface)); }
 .sk-app-icon img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .sk-app-icon-fallback { display: none; width: 100%; height: 100%; align-items: center; justify-content: center;
-  color: var(--accent); font-size: 17px; font-weight: 700; }
+  color: var(--muted); font-size: 17px; font-weight: 700; }
 .sk-app-note { margin-top: 3px; color: var(--muted); font-size: 13.5px; line-height: 1.4;
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 
@@ -213,13 +222,12 @@ const CSS = `
   margin: auto; padding: 56px 28px; color: var(--muted); }
 .sk-empty-mark { width: 64px; height: 64px; margin-bottom: 8px; border-radius: 18px; display: flex;
   align-items: center; justify-content: center; font-size: 30px;
-  background: color-mix(in srgb, var(--accent) 14%, transparent); }
+  background: var(--surface); }
 .sk-empty-title { font-size: 17px; font-weight: 700; color: var(--text); }
 .sk-empty-text { margin: 0; font-size: 14px; line-height: 1.6; max-width: 30ch; }
 .sk-spinner { width: 26px; height: 26px; border-radius: 50%; border: 2.5px solid var(--border);
   border-top-color: var(--accent); animation: sk-spin 0.8s linear infinite; }
-.sk-retry { margin-top: 6px; min-height: 44px; padding: 10px 18px; border-radius: 10px; border: 1px solid var(--border);
-  background: var(--surface); color: var(--text); font-weight: 500; font-size: 14px; cursor: pointer; }
+.sk-retry { margin-top: 6px; }
 
 /* mobius-ui:SyncPill v2 — keep in sync; library candidate. SILENT WHEN HEALTHY:
    not mounted while online (never "Saving" / pending counts); plain "Offline"
@@ -227,8 +235,8 @@ const CSS = `
 .sk-sync-pill { position: absolute; right: 12px; bottom: 12px; z-index: 40;
   display: inline-flex; align-items: center; padding: 6px 12px; border-radius: 999px;
   background: var(--surface); border: 1px solid var(--border); color: var(--muted);
-  font-size: 11px; font-weight: 600; box-shadow: 0 2px 8px rgba(0,0,0,0.18); }
-.sk-sync-pill.is-error { border-color: var(--danger); color: var(--danger); }
+  font-size: 12px; font-weight: 600; box-shadow: 0 2px 8px rgba(0,0,0,0.18); }
+.sk-sync-pill.is-error { border-color: var(--danger); color: var(--danger-text, var(--danger)); }
 /* /mobius-ui:SyncPill */
 
 /* detail */
@@ -243,10 +251,10 @@ const CSS = `
    (measured clip at 320px). min-width lets the breadcrumb keep a usable width
    rather than collapsing to zero as the actions squeeze it. */
 .sk-detail-actions { flex: 0 0 auto; margin-left: auto; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.sk-back { flex: 0 0 auto; min-width: 40px; min-height: 40px; display: inline-flex; align-items: center;
-  justify-content: center; border: 0; border-radius: 10px; background: transparent; color: var(--muted);
+.sk-back { position: relative; flex: 0 0 auto; width: 36px; height: 36px; display: inline-flex; align-items: center;
+  justify-content: center; border: 0; border-radius: 9px; background: transparent; color: var(--muted);
   font-family: var(--font); cursor: pointer; transition: background .15s, color .15s; }
-.sk-back:hover { color: var(--text); background: var(--surface-2, var(--bg)); }
+@media (hover: hover) { .sk-back:hover { color: var(--text); background: var(--hover-wash, color-mix(in srgb, var(--text) 6%, transparent)); } }
 .sk-back svg { width: 18px; height: 18px; }
 .sk-detail-title { font-size: 18px; font-weight: 700; letter-spacing: -0.015em; min-width: 0; overflow: hidden;
   text-overflow: ellipsis; white-space: nowrap; flex: 1; }
@@ -257,14 +265,14 @@ const CSS = `
 .sk-md p { margin: 0 0 12px; }
 .sk-md ul, .sk-md ol { margin: 0 0 12px; padding-left: 22px; }
 .sk-md li { margin: 4px 0; }
-.sk-md a { color: var(--accent); text-decoration: none; }
+.sk-md a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
 .sk-md code { font-family: var(--mono); font-size: 0.86em; background: color-mix(in srgb, var(--text) 8%, transparent);
   padding: 1px 5px; border-radius: 5px; word-break: break-word; }
 .sk-md pre { background: var(--surface-2, var(--surface)); border: 1px solid var(--border); border-radius: 10px;
   padding: 12px 14px; overflow-x: auto; margin: 0 0 14px; }
 .sk-md pre code { background: none; padding: 0; font-size: 12.5px; line-height: 1.55; }
-.sk-md blockquote { margin: 0 0 12px; padding: 10px 14px; border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--border));
-  border-radius: 8px; background: color-mix(in srgb, var(--accent) 9%, transparent); color: var(--muted); }
+.sk-md blockquote { margin: 0 0 12px; padding: 10px 14px; border: 0;
+  border-radius: 8px; background: var(--surface); color: var(--muted); }
 .sk-md table { border-collapse: collapse; width: 100%; margin: 0 0 14px; font-size: 13.5px; display: block; overflow-x: auto; }
 .sk-md th, .sk-md td { border: 1px solid var(--border); padding: 7px 10px; text-align: left; }
 .sk-md th { background: color-mix(in srgb, var(--text) 5%, transparent); font-weight: 650; }
@@ -275,10 +283,10 @@ const CSS = `
    app-wide, then re-lock controls so taps never select button labels. */
 .sk-root { -webkit-user-select: text; user-select: text; }
 .sk-root button { -webkit-user-select: none; user-select: none; }
-.sk-copybtn { flex: 0 0 auto; width: 36px; height: 36px; display: inline-flex; align-items: center;
+.sk-copybtn { position: relative; flex: 0 0 auto; width: 36px; height: 36px; display: inline-flex; align-items: center;
   justify-content: center; border: none; border-radius: 8px; background: none; color: var(--muted);
   cursor: pointer; transition: background .14s ease, color .14s ease; }
-.sk-copybtn:hover { background: var(--surface-2, var(--surface)); color: var(--text); }
+@media (hover: hover) { .sk-copybtn:hover:not(:disabled) { background: var(--hover-wash, color-mix(in srgb, var(--text) 6%, transparent)); color: var(--text); } }
 .sk-copybtn:disabled { opacity: 0.45; cursor: default; }
 .sk-copybtn.is-done { color: var(--green-text, var(--green)); }
 .sk-copybtn svg { width: 16px; height: 16px; }
@@ -288,7 +296,7 @@ const CSS = `
 .sk-alert { flex: 0 0 auto; margin: 10px 16px 0; padding: 9px 12px; border-radius: 10px; font-size: 13px;
   line-height: 1.45; border: 1px solid var(--border); color: var(--muted); background: var(--surface); }
 @media (min-width: 760px) { .sk-alert { max-width: 760px; margin-inline: auto; } }
-.sk-alert.is-error { border-color: var(--danger); color: var(--danger); white-space: pre-wrap; }
+.sk-alert.is-error { border-color: var(--danger); color: var(--danger-text, var(--danger)); white-space: pre-wrap; }
 
 /* catalog screen (overlay over the list, so list state/scroll survive) */
 .sk-cat { position: absolute; inset: 0; z-index: 10; display: flex; flex-direction: column; background: var(--bg); }
@@ -307,7 +315,7 @@ const CSS = `
   background: color-mix(in srgb, var(--green) 10%, transparent); }
 .sk-compat.is-warn { color: var(--warning-text, color-mix(in srgb, var(--sk-warning) 45%, var(--text))); border-color: color-mix(in srgb, var(--sk-warning) 45%, transparent);
   background: color-mix(in srgb, var(--sk-warning) 10%, transparent); cursor: pointer; }
-.sk-compat.sm { font-size: 11px; padding: 1px 8px; cursor: inherit; }
+.sk-compat.sm { font-size: 12px; padding: 1px 8px; cursor: inherit; }
 .sk-caveats { flex: 0 0 auto; margin: 10px 16px 0; padding: 9px 12px 9px 28px; border-radius: 10px;
   font-size: 13px; line-height: 1.5;
   border: 1px solid color-mix(in srgb, var(--sk-warning) 35%, var(--border)); color: var(--muted);
@@ -319,13 +327,14 @@ const CSS = `
 /* catalog breadcrumb chain — every ancestor segment is clickable */
 .sk-crumbs { flex: 1 1 140px; min-width: 120px; display: flex; align-items: center; gap: 6px; overflow: hidden; }
 .sk-crumb { border: none; background: none; padding: 0; font-family: var(--font); font-size: 14.5px;
-  color: var(--accent); cursor: pointer; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sk-crumb.cur { color: var(--text); font-weight: 700; cursor: default; }
+  color: var(--text); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sk-crumb.cur { color: var(--text); font-weight: 700; text-decoration: none; cursor: default; }
 .sk-crumbsep { flex: 0 0 auto; width: 14px; height: 14px; color: var(--muted); }
 .sk-cat-count { padding: 2px 16px 8px; font-size: 12.5px; color: var(--muted); }
 .sk-cards { padding: 0 12px 32px; }
-.sk-card { border: 1px solid var(--border); border-radius: 12px; background: var(--surface);
-  padding: 12px 14px; margin-bottom: 10px; }
+/* Catalog entries are plain rows split by hairlines, like the installed list. */
+.sk-card { border: 0; background: transparent; padding: 14px 8px; }
+.sk-card + .sk-card { border-top: 1px solid var(--border-light, var(--border)); }
 /* the card's open action — a real, focusable control (keyboard + SR reachable) */
 .sk-cardopen { display: block; width: 100%; text-align: left; background: none; border: none;
   padding: 0; margin: 0; color: inherit; font-family: inherit; cursor: pointer; }
@@ -333,12 +342,21 @@ const CSS = `
   gap: 8px; flex-wrap: wrap; word-break: break-word; }
 .sk-carddesc { margin: 0 0 10px; font-size: 13.5px; color: var(--muted); line-height: 1.5; }
 .sk-cardbtns { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-.sk-btn { min-height: 44px; padding: 8px 16px; border-radius: 10px; border: 1px solid var(--accent-fill, var(--accent));
-  background: var(--accent-fill, var(--accent)); color: var(--accent-fg); font-family: var(--font); font-size: 13.5px;
-  font-weight: 600; cursor: pointer; }
-.sk-btn:disabled { opacity: 0.5; cursor: default; }
-.sk-btn.ghost { background: none; color: var(--accent); text-decoration: none; display: inline-flex;
-  align-items: center; gap: 6px; }
+/* Möbius's question-block Submit size for every text button, at natural width; a coarse pointer
+   gets a 44px band. .ghost and .sk-retry are the outlined secondary. */
+.sk-btn, .sk-retry { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  width: fit-content; min-height: var(--card-action-height, 36px); padding: 0 var(--card-action-pad, 16px);
+  border: 1px solid var(--btn-edge, color-mix(in srgb, var(--text) 12%, transparent)); border-radius: var(--card-action-radius, 9px);
+  background: var(--btn-fill, var(--surface-2)); color: var(--text);
+  font: 600 var(--card-action-font, 14px)/1.2 var(--font); white-space: nowrap; text-decoration: none;
+  cursor: pointer; transition: background .14s ease; }
+@media (any-pointer: coarse) { .sk-btn::after, .sk-retry::after { content: ''; position: absolute; inset: -5px 0; } }
+.sk-btn:disabled, .sk-retry:disabled { opacity: 0.5; cursor: default; }
+.sk-btn.ghost, .sk-retry { background: transparent; border-color: var(--border); }
+@media (hover: hover) {
+  .sk-btn:hover:not(:disabled) { background: var(--btn-fill-hover, color-mix(in srgb, var(--surface-2) 88%, var(--text))); }
+  .sk-btn.ghost:hover:not(:disabled), .sk-retry:hover:not(:disabled) { background: var(--hover-wash, color-mix(in srgb, var(--text) 6%, transparent)); }
+}
 .sk-btn.ghost svg { width: 15px; height: 15px; }
 
 /* mobius-ui:Focus v1 — keep in sync; library candidate. Required once per app.
@@ -1665,11 +1683,11 @@ export default function SkillsApp({ appId, token }) {
           </span>
           <div>
             <h1 className="sk-title">Skills</h1>
-            <span className="sk-subtitle">
-              {skills
-                ? `${skills.length} installed${registryItems ? ` · ${registryItems.length} in registry` : ''}`
-                : 'Your agent’s abilities'}
-            </span>
+            {skills && (
+              <span className="sk-subtitle">
+                {`${skills.length} installed${registryItems ? ` · ${registryItems.length} in registry` : ''}`}
+              </span>
+            )}
           </div>
         </div>
         <button className="sk-iconbtn" onClick={openCatalog} aria-label="Browse skill catalogs">
