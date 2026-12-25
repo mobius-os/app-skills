@@ -1,11 +1,11 @@
-import { useState, useEffect, useRef, useMemo } from 'react'
+import { Fragment, useState, useEffect, useRef, useMemo } from 'react'
 import { marked } from 'marked'
 import DOMPurify from 'dompurify'
 import {
-  ArrowLeft,
   ArrowRotateCw,
   BookOpen,
   Check,
+  ChevronDown,
   ChevronRight,
   Copy,
   ExternalLink,
@@ -13,6 +13,29 @@ import {
   ToolsSkills,
   Trash,
 } from '@openai/apps-sdk-ui/components/Icon'
+import {
+  Alert,
+  AppHeader,
+  AppIcon,
+  AppShell,
+  Badge,
+  Button,
+  Card,
+  ContentContainer,
+  EmptyState,
+  ErrorState,
+  IconButton,
+  List,
+  ListRow,
+  LoadingState,
+  PageHeader,
+  SearchField,
+  Section,
+  Spinner,
+  Stack,
+  StatusIndicator,
+  Tooltip,
+} from '@mobius/ui'
 import {
   parseSkill,
   classifyLink,
@@ -69,199 +92,50 @@ import {
 // through the skills API (gated by permissions.manage_skills). Pure logic lives
 // in ./domain.js and ./catalog.js so it stays unit-testable.
 
+// Everything around the text is a part of the Möbius UI Kit; these rules cover
+// only what is the app's own: the rendered skill, plain rows with three lines and
+// the catalog lying over the list.
 const CSS = `
-/* mobius-ui:Root v1 — keep in sync; library candidate. */
-.sk-root { position: relative; display: flex; flex-direction: column; height: 100%;
-  width: 100%; max-width: 100%; overflow: hidden; background: var(--bg); color: var(--text); font-family: var(--font);
-  -webkit-font-smoothing: antialiased; -webkit-tap-highlight-color: transparent; }
-.sk-scroll { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch; }
-/* /mobius-ui:Root */
+/* Lists are plain rows split by inset hairlines, with no box around them: the
+   text stays on the page's line and only the hover wash reaches past it. */
+.sk-rows { margin-inline: calc(-1 * var(--m-space-3, 12px)); }
+.sk-rows > li { position: relative; }
+.sk-rows > li + li::before { content: ''; position: absolute; top: 0; left: var(--m-space-3, 12px); right: var(--m-space-3, 12px);
+  border-top: 1px solid var(--border-light, var(--border)); }
+/* catalog entries are the same plain rows, with controls of their own */
+.sk-cards > .m-card.sk-card { padding: 14px 0; border: 0; border-radius: 0; }
+.sk-cards > .m-card.sk-card + .sk-card { border-top: 1px solid var(--border-light, var(--border)); }
 
-/* mobius-ui:Page — app-owned; a future-library candidate (no sync owed).
-   Reading column: the scroll owns the full-bleed scrollbar; this caps the CONTENT.
-   Full-bleed on phones, centered at 760px (matches the header cap) on wide
-   viewports so list and detail agree. */
-.sk-page { width: 100%; }
-@media (min-width: 760px) { .sk-page { max-width: 760px; margin-inline: auto; } }
-/* /mobius-ui:Page */
+.sk-root { position: relative; height: 100%; -webkit-user-select: text; user-select: text; }
+.sk-root button { -webkit-user-select: none; user-select: none; }
+/* A server's own message can come in several lines. */
+.m-alert__body { white-space: pre-wrap; }
+.m-app.sk-cat { position: absolute; inset: 0; z-index: 10; }
 
-/* mobius-ui:Scrollskin v2 — keep in sync; hidden by default, content stays scrollable. */
-.sk-scroll,
-.sk-md pre,
-.sk-md table {
-  scrollbar-width: none;
-  -ms-overflow-style: none;
-}
-.sk-scroll::-webkit-scrollbar,
-.sk-md pre::-webkit-scrollbar,
-.sk-md table::-webkit-scrollbar {
-  display: none;
-  width: 0;
-  height: 0;
-}
-/* /mobius-ui:Scrollskin */
+.sk-desc { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
+  margin: 2px 0 4px; font-size: var(--m-text-row, 13px); line-height: var(--m-leading-row, 20px); color: var(--muted); }
+.sk-meta { display: block; color: var(--muted); font-size: var(--m-text-secondary, 12px); line-height: 18px; overflow-wrap: anywhere; }
+.sk-meta .m-status { gap: 7px; font: inherit; vertical-align: top; }
+.sk-meta a { color: var(--text); text-underline-offset: 3px; }
+.sk-mono { font-family: var(--mono); }
+/* in the page the verdict's dot sits on the text's line, not its button */
+.sk-notes { margin-left: -12px; }
+.sk-list-notes { margin: 0; padding-left: 18px; }
+.sk-list-notes li + li { margin-top: 4px; }
 
-/* mobius-ui:Header v1 — keep in sync; library candidate. */
-.sk-header { flex: 0 0 auto; display: flex; align-items: center; gap: 12px; min-height: 48px;
-  padding: 0; background: var(--bg); }
-/* The divider is inset to the content column: 16px margins on a phone, the
-   same 728px line the detail header draws inside the 760px rail. */
-.sk-header-inner { flex: 1 1 auto; min-width: 0; max-width: 760px; margin-inline: max(16px, calc((100% - 728px) / 2));
-  display: flex; align-items: center; gap: 12px;
-  padding: max(12px, env(safe-area-inset-top)) 0 12px; border-bottom: 1px solid var(--border); }
-.sk-brand { display: flex; align-items: center; gap: 11px; min-width: 0; flex: 1; }
-.sk-mark { flex: 0 0 auto; width: 34px; height: 34px; border-radius: 8px; display: flex;
-  align-items: center; justify-content: center; overflow: hidden; color: var(--text); }
-.sk-mark img { width: 100%; height: 100%; border-radius: inherit; object-fit: cover; display: block; }
-.sk-mark-fallback { width: 34px; height: 34px; border-radius: 8px; display: none;
-  align-items: center; justify-content: center; font-size: 32px; font-weight: 700; line-height: 1;
-  background: var(--surface-2, var(--surface)); color: var(--text); }
-.sk-title { margin: 0; font-size: 18px; font-weight: 700; letter-spacing: 0; }
-.sk-subtitle { display: block; margin-top: 1px; font-size: 12px; color: var(--muted); }
-.sk-iconbtn { position: relative; flex: 0 0 auto; width: 36px; height: 36px; display: inline-flex; align-items: center;
-  justify-content: center; border-radius: 9px; border: 1px solid var(--border); background: var(--surface);
-  color: var(--text); cursor: pointer; transition: background .14s ease, transform .1s ease; }
-/* custom tooltip — faster than the native title (~0.15s vs ~1s) and stylable */
-.sk-tip { position: absolute; top: calc(100% + 6px); right: 0; z-index: 30; pointer-events: none;
-  background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 8px;
-  padding: 5px 10px; font-size: 12px; font-weight: 400; line-height: 1.35; white-space: nowrap;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18); opacity: 0; transform: translateY(-2px);
-  transition: opacity .12s ease .15s, transform .12s ease .15s; }
-.sk-iconbtn:focus-visible .sk-tip { opacity: 1; transform: none; }
-@media (hover: hover) {
-  .sk-iconbtn:hover .sk-tip { opacity: 1; transform: none; }
-  .sk-iconbtn:hover:not(:disabled) { background: var(--hover-wash, color-mix(in srgb, var(--text) 6%, var(--surface))); }
-}
-/* Icon-only buttons: a 36px visible box, a 44px hit area. */
-.sk-iconbtn::after, .sk-back::after, .sk-copybtn::after { content: ''; position: absolute; inset: -4px; }
-.sk-iconbtn:active { transform: scale(0.94); }
-.sk-iconbtn:disabled { opacity: 0.5; cursor: default; }
-.sk-iconbtn svg { width: 18px; height: 18px; }
-.sk-iconbtn.is-spinning svg { animation: sk-spin 0.9s linear infinite; }
-.sk-iconbtn.is-armed { border-color: var(--danger); color: var(--danger-text, var(--danger)); }
-@keyframes sk-spin { to { transform: rotate(360deg); } }
-/* /mobius-ui:Header */
+/* a long catalog keeps its filter in reach */
+.sk-filter { position: sticky; top: 0; z-index: 2; padding: 4px 0; background: var(--bg); }
 
-/* search */
-.sk-searchwrap { position: sticky; top: 0; z-index: 5; padding: 12px 16px 8px; background: var(--bg); }
-.sk-search { position: relative; display: flex; align-items: center; }
-.sk-search svg { position: absolute; left: 12px; width: 17px; height: 17px; color: var(--muted); pointer-events: none; }
-.sk-input { width: 100%; box-sizing: border-box; min-height: 40px; padding: 8px 14px 8px 38px;
-  background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 10px;
-  outline: none; font-family: var(--font); font-size: 16px;
-  transition: border-color .15s ease, box-shadow .15s ease; }
-.sk-input:focus,
-.sk-input:focus-visible { border-color: var(--focus-edge, color-mix(in srgb, var(--text) 40%, var(--border))); box-shadow: 0 0 0 1px var(--focus-edge, color-mix(in srgb, var(--text) 40%, var(--border))); }
+/* the card's open action: a real, focusable control (keyboard + SR reachable) */
+.sk-cardopen { display: block; width: 100%; margin: 0; padding: 0; border: 0; background: none; color: inherit;
+  font: inherit; text-align: left; cursor: pointer; }
+.sk-cardname { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; font-size: var(--m-text-body, 14px);
+  line-height: var(--m-leading-body, 20px); font-weight: var(--m-weight-medium, 500); overflow-wrap: anywhere; }
 
-/* list */
-.sk-list { display: flex; flex-direction: column; padding: 4px 12px 32px; }
-.sk-results { padding: 4px 12px 10px; }
-.sk-result-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px;
-  padding: 14px 8px 6px; }
-.sk-result-title { margin: 0; font-size: 13px; font-weight: 700; letter-spacing: .02em; color: var(--text); }
-.sk-result-count { color: var(--muted); font-size: 12px; white-space: nowrap; }
-.sk-result-list { display: flex; flex-direction: column; }
-.sk-result-empty { margin: 0; padding: 12px 8px 18px; color: var(--muted); font-size: 13.5px; line-height: 1.45; }
-.sk-result-status { display: flex; align-items: center; gap: 10px; min-height: 48px;
-  padding: 8px; color: var(--muted); font-size: 13.5px; }
-.sk-result-status .sk-spinner { width: 18px; height: 18px; border-width: 2px; }
-.sk-row { display: flex; align-items: flex-start; gap: 13px; width: 100%; box-sizing: border-box;
-  text-align: left; padding: 14px 8px; background: none; border: none; border-bottom: 1px solid var(--border-light, var(--border));
-  color: var(--text); font-family: var(--font); cursor: pointer; }
-.sk-row:last-child { border-bottom: none; }
-.sk-row:active { background: color-mix(in srgb, var(--text) 5%, transparent); }
-@media (hover: hover) { .sk-row:hover { background: var(--hover-wash, color-mix(in srgb, var(--text) 4%, transparent)); } }
-.sk-rowicon { flex: 0 0 auto; width: 40px; height: 40px; border-radius: 20px; display: flex;
-  align-items: center; justify-content: center; font-size: 18px;
-  background: var(--surface-2, var(--surface)); }
-.sk-rowbody { flex: 1; min-width: 0; }
-.sk-rowname { display: block; font-size: 16px; font-weight: 650; letter-spacing: 0; word-break: break-word; }
-.sk-rowslug { display: block; font-size: 12px; color: var(--muted); font-family: var(--mono); margin-top: 1px; }
-.sk-rowdesc { margin-top: 4px; font-size: 13.5px; line-height: 1.5; color: var(--muted);
-  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-.sk-rowtag { display: inline-block; margin-top: 5px; font-size: 12px; font-weight: 600; color: var(--danger-text, var(--danger));
-  padding: 1px 7px; border-radius: 999px; border: 1px solid var(--danger); }
-.sk-chev { flex: 0 0 auto; align-self: center; color: var(--muted); opacity: 0.6; }
-.sk-chev svg { width: 18px; height: 18px; }
-
-
-/* provenance + usage chips (rows and detail) */
-.sk-provrow { display: flex; align-items: center; gap: 7px; margin-top: 6px; flex-wrap: wrap; min-width: 0; }
-.sk-prov { font-size: 12px; font-weight: 600; padding: 1px 8px; border-radius: 999px;
-  border: 1px solid var(--border); color: var(--muted); max-width: 100%;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sk-prov.seed { color: var(--text); border-color: color-mix(in srgb, var(--text) 30%, var(--border)); }
-.sk-prov.installed { color: var(--green-text, var(--green)); border-color: color-mix(in srgb, var(--green) 55%, transparent); }
-.sk-prov.available { color: var(--text); border-color: color-mix(in srgb, var(--text) 30%, var(--border)); }
-.sk-uses { font-size: 12px; color: var(--muted); white-space: nowrap; }
-.sk-srclink { font-size: 12px; font-weight: 600; color: inherit; text-decoration: underline; text-underline-offset: 2px;
-  white-space: nowrap; }
-.sk-detailmeta { display: flex; align-items: center; gap: 7px; flex-wrap: wrap;
-  max-width: 760px; margin: 0 auto; padding: 14px 18px 0; }
-
-/* installed apps that contribute read-only, always-on prompt context */
-.sk-system-apps { margin: 0 20px; padding: 24px 0 max(32px, env(safe-area-inset-bottom));
-  border-top: 1px solid var(--border); }
-.sk-section-title { margin: 0; font-size: 17px; font-weight: 700; letter-spacing: 0; text-wrap: balance; }
-.sk-section-copy { margin: 6px 0 0; max-width: 68ch; color: var(--muted); font-size: 13.5px; line-height: 1.5;
-  text-wrap: pretty; }
-.sk-app-list { display: flex; flex-direction: column; margin-top: 12px; }
-.sk-app-row { display: flex; align-items: center; gap: 13px; min-height: 44px; padding: 10px 0;
-  border-bottom: 1px solid var(--border-light, var(--border)); }
-.sk-app-row:last-child { border-bottom: none; }
-.sk-app-icon { flex: 0 0 auto; width: 40px; height: 40px; border-radius: 10px; overflow: hidden;
-  background: var(--surface-2, var(--surface)); }
-.sk-app-icon img { display: block; width: 100%; height: 100%; object-fit: cover; }
-.sk-app-icon-fallback { display: none; width: 100%; height: 100%; align-items: center; justify-content: center;
-  color: var(--muted); font-size: 17px; font-weight: 700; }
-.sk-app-note { margin-top: 3px; color: var(--muted); font-size: 13.5px; line-height: 1.4;
-  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-
-/* empty / status */
-.sk-empty { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 8px;
-  margin: auto; padding: 56px 28px; color: var(--muted); }
-.sk-empty-mark { width: 64px; height: 64px; margin-bottom: 8px; border-radius: 18px; display: flex;
-  align-items: center; justify-content: center; font-size: 30px;
-  background: var(--surface); }
-.sk-empty-title { font-size: 17px; font-weight: 700; color: var(--text); }
-.sk-empty-text { margin: 0; font-size: 14px; line-height: 1.6; max-width: 30ch; }
-.sk-spinner { width: 26px; height: 26px; border-radius: 50%; border: 2.5px solid var(--border);
-  border-top-color: var(--accent); animation: sk-spin 0.8s linear infinite; }
-.sk-retry { margin-top: 6px; }
-
-/* mobius-ui:SyncPill v2 — keep in sync; library candidate. SILENT WHEN HEALTHY:
-   not mounted while online (never "Saving" / pending counts); plain "Offline"
-   when offline; .is-error only for a failure the owner can act on. */
-.sk-sync-pill { position: absolute; right: 12px; bottom: 12px; z-index: 40;
-  display: inline-flex; align-items: center; padding: 6px 12px; border-radius: 999px;
-  background: var(--surface); border: 1px solid var(--border); color: var(--muted);
-  font-size: 12px; font-weight: 600; box-shadow: 0 2px 8px rgba(0,0,0,0.18); }
-.sk-sync-pill.is-error { border-color: var(--danger); color: var(--danger-text, var(--danger)); }
-/* /mobius-ui:SyncPill */
-
-/* detail */
-/* mobius-ui:IntegrationsHeader pattern — bg bar, 760 column, inner hairline. */
-.sk-detail-head { position: sticky; top: 0; z-index: 5; background: var(--bg); }
-.sk-detail-head-inner { position: relative; width: 100%; max-width: 760px; margin-inline: auto; display: flex;
-  align-items: center; gap: 10px; flex-wrap: wrap; padding: max(12px, env(safe-area-inset-top)) 16px 12px; }
-.sk-detail-head-inner::after { content: ''; position: absolute; inset-inline: 16px; bottom: 0; height: 1px;
-  background: var(--border); }
-/* The action cluster (compat chip + Install + GitHub) stays together and drops
-   to its own row on a narrow viewport instead of overflowing horizontally
-   (measured clip at 320px). min-width lets the breadcrumb keep a usable width
-   rather than collapsing to zero as the actions squeeze it. */
-.sk-detail-actions { flex: 0 0 auto; margin-left: auto; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.sk-back { position: relative; flex: 0 0 auto; width: 36px; height: 36px; display: inline-flex; align-items: center;
-  justify-content: center; border: 0; border-radius: 9px; background: transparent; color: var(--muted);
-  font-family: var(--font); cursor: pointer; transition: background .15s, color .15s; }
-@media (hover: hover) { .sk-back:hover { color: var(--text); background: var(--hover-wash, color-mix(in srgb, var(--text) 6%, transparent)); } }
-.sk-back svg { width: 18px; height: 18px; }
-.sk-detail-title { font-size: 18px; font-weight: 700; letter-spacing: -0.015em; min-width: 0; overflow: hidden;
-  text-overflow: ellipsis; white-space: nowrap; flex: 1; }
-.sk-md { padding: 18px 18px 48px; font-size: 15px; line-height: 1.65; max-width: 760px; margin: 0 auto; }
-.sk-md h1 { font-size: 22px; font-weight: 750; letter-spacing: 0; margin: 4px 0 12px; }
-.sk-md h2 { font-size: 18px; font-weight: 700; margin: 26px 0 10px; padding-top: 6px; border-top: 1px solid var(--border-light, var(--border)); }
-.sk-md h3 { font-size: 15.5px; font-weight: 700; margin: 20px 0 8px; }
+.sk-md { font-size: var(--m-text-read, 15px); line-height: 1.6; overflow-wrap: anywhere; }
+.sk-md h1 { font-size: 20px; font-weight: 600; margin: 4px 0 12px; }
+.sk-md h2 { font-size: 18px; font-weight: 600; margin: 26px 0 10px; padding-top: 6px; border-top: 1px solid var(--border-light, var(--border)); }
+.sk-md h3 { font-size: 15.5px; font-weight: 600; margin: 20px 0 8px; }
 .sk-md p { margin: 0 0 12px; }
 .sk-md ul, .sk-md ol { margin: 0 0 12px; padding-left: 22px; }
 .sk-md li { margin: 4px 0; }
@@ -275,125 +149,15 @@ const CSS = `
   border-radius: 8px; background: var(--surface); color: var(--muted); }
 .sk-md table { border-collapse: collapse; width: 100%; margin: 0 0 14px; font-size: 13.5px; display: block; overflow-x: auto; }
 .sk-md th, .sk-md td { border: 1px solid var(--border); padding: 7px 10px; text-align: left; }
-.sk-md th { background: color-mix(in srgb, var(--text) 5%, transparent); font-weight: 650; }
+.sk-md th { background: color-mix(in srgb, var(--text) 5%, transparent); font-weight: 600; }
 .sk-md hr { border: none; border-top: 1px solid var(--border); margin: 20px 0; }
 .sk-md img { max-width: 100%; }
-/* The shell app-frame locks body selection for native-app chrome feel.
-   Skills content is meant to be read AND copied, so re-enable selection
-   app-wide, then re-lock controls so taps never select button labels. */
-.sk-root { -webkit-user-select: text; user-select: text; }
-.sk-root button { -webkit-user-select: none; user-select: none; }
-.sk-copybtn { position: relative; flex: 0 0 auto; width: 36px; height: 36px; display: inline-flex; align-items: center;
-  justify-content: center; border: none; border-radius: 8px; background: none; color: var(--muted);
-  cursor: pointer; transition: background .14s ease, color .14s ease; }
-@media (hover: hover) { .sk-copybtn:hover:not(:disabled) { background: var(--hover-wash, color-mix(in srgb, var(--text) 6%, transparent)); color: var(--text); } }
-.sk-copybtn:disabled { opacity: 0.45; cursor: default; }
-.sk-copybtn.is-done { color: var(--green-text, var(--green)); }
-.sk-copybtn svg { width: 16px; height: 16px; }
-.sk-plain { white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--font); }
-
-/* alerts (catalog + detail actions) */
-.sk-alert { flex: 0 0 auto; margin: 10px 16px 0; padding: 9px 12px; border-radius: 10px; font-size: 13px;
-  line-height: 1.45; border: 1px solid var(--border); color: var(--muted); background: var(--surface); }
-@media (min-width: 760px) { .sk-alert { max-width: 760px; margin-inline: auto; } }
-.sk-alert.is-error { border-color: var(--danger); color: var(--danger-text, var(--danger)); white-space: pre-wrap; }
-
-/* catalog screen (overlay over the list, so list state/scroll survive) */
-.sk-cat { position: absolute; inset: 0; z-index: 10; display: flex; flex-direction: column; background: var(--bg); }
-.sk-cat-note { margin: 12px 20px 4px; max-width: 68ch; color: var(--muted); font-size: 13.5px; line-height: 1.5;
-  text-wrap: pretty; }
-/* pre-install compat chip — on every catalog card next to Install, and in the
-   skill page's header next to Install. Amber chips open the plain-language
-   notes panel (.sk-caveats) under the skill page's header. */
-/* Older hosts have no warning role. Follow the shipped status hues with an
-   amber mix, and tint the fallback label toward the theme's text for contrast. */
-.sk-root { --sk-warning: var(--warning, color-mix(in hsl shorter hue, var(--danger) 76%, var(--green))); }
-.sk-compat { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 5px; padding: 4px 11px;
-  border-radius: 999px; font-family: var(--font); font-size: 12.5px; font-weight: 600; border: 1px solid;
-  background: none; white-space: nowrap; }
-.sk-compat.is-ok { color: var(--green-text, color-mix(in srgb, var(--green) 70%, var(--text))); border-color: color-mix(in srgb, var(--green) 45%, transparent);
-  background: color-mix(in srgb, var(--green) 10%, transparent); }
-.sk-compat.is-warn { color: var(--warning-text, color-mix(in srgb, var(--sk-warning) 45%, var(--text))); border-color: color-mix(in srgb, var(--sk-warning) 45%, transparent);
-  background: color-mix(in srgb, var(--sk-warning) 10%, transparent); cursor: pointer; }
-.sk-compat.sm { font-size: 12px; padding: 1px 8px; cursor: inherit; }
-.sk-caveats { flex: 0 0 auto; margin: 10px 16px 0; padding: 9px 12px 9px 28px; border-radius: 10px;
-  font-size: 13px; line-height: 1.5;
-  border: 1px solid color-mix(in srgb, var(--sk-warning) 35%, var(--border)); color: var(--muted);
-  background: color-mix(in srgb, var(--sk-warning) 6%, transparent); }
-.sk-caveats li { margin: 3px 0; }
-/* variant for panels living inside the reading column (installed-skill detail) */
-.sk-caveats.in-page { width: calc(100% - 36px); max-width: 684px; margin: 12px auto 0; box-sizing: border-box; }
-
-/* catalog breadcrumb chain — every ancestor segment is clickable */
-.sk-crumbs { flex: 1 1 140px; min-width: 120px; display: flex; align-items: center; gap: 6px; overflow: hidden; }
-.sk-crumb { border: none; background: none; padding: 0; font-family: var(--font); font-size: 14.5px;
-  color: var(--text); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sk-crumb.cur { color: var(--text); font-weight: 700; text-decoration: none; cursor: default; }
-.sk-crumbsep { flex: 0 0 auto; width: 14px; height: 14px; color: var(--muted); }
-.sk-cat-count { padding: 2px 16px 8px; font-size: 12.5px; color: var(--muted); }
-.sk-cards { padding: 0 12px 32px; }
-/* Catalog entries are plain rows split by hairlines, like the installed list. */
-.sk-card { border: 0; background: transparent; padding: 14px 8px; }
-.sk-card + .sk-card { border-top: 1px solid var(--border-light, var(--border)); }
-/* the card's open action — a real, focusable control (keyboard + SR reachable) */
-.sk-cardopen { display: block; width: 100%; text-align: left; background: none; border: none;
-  padding: 0; margin: 0; color: inherit; font-family: inherit; cursor: pointer; }
-.sk-card h3 { margin: 0 0 4px; font-size: 15px; font-weight: 650; display: flex; align-items: center;
-  gap: 8px; flex-wrap: wrap; word-break: break-word; }
-.sk-carddesc { margin: 0 0 10px; font-size: 13.5px; color: var(--muted); line-height: 1.5; }
-.sk-cardbtns { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-/* Möbius's question-block Submit size for every text button, at natural width; a coarse pointer
-   gets a 44px band. .ghost and .sk-retry are the outlined secondary. */
-.sk-btn, .sk-retry { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
-  width: fit-content; min-height: var(--card-action-height, 36px); padding: 0 var(--card-action-pad, 16px);
-  border: 1px solid var(--btn-edge, color-mix(in srgb, var(--text) 12%, transparent)); border-radius: var(--card-action-radius, 9px);
-  background: var(--btn-fill, var(--surface-2)); color: var(--text);
-  font: 600 var(--card-action-font, 14px)/1.2 var(--font); white-space: nowrap; text-decoration: none;
-  cursor: pointer; transition: background .14s ease; }
-@media (any-pointer: coarse) { .sk-btn::after, .sk-retry::after { content: ''; position: absolute; inset: -5px 0; } }
-.sk-btn:disabled, .sk-retry:disabled { opacity: 0.5; cursor: default; }
-.sk-btn.ghost, .sk-retry { background: transparent; border-color: var(--border); }
-@media (hover: hover) {
-  .sk-btn:hover:not(:disabled) { background: var(--btn-fill-hover, color-mix(in srgb, var(--surface-2) 88%, var(--text))); }
-  .sk-btn.ghost:hover:not(:disabled), .sk-retry:hover:not(:disabled) { background: var(--hover-wash, color-mix(in srgb, var(--text) 6%, transparent)); }
-}
-.sk-btn.ghost svg { width: 15px; height: 15px; }
-
-/* mobius-ui:Focus v1 — keep in sync; library candidate. Required once per app.
-   A visible keyboard-focus ring on every interactive control (WCAG 2.4.7).
-   :focus-visible only shows for keyboard nav, so mouse/touch taps stay clean. */
-:where(button, a, input, textarea, select, summary, [role="button"],
-       [tabindex]:not([tabindex="-1"])):focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-/* /mobius-ui:Focus */
-
-/* mobius-ui:ReducedMotion v1 — keep in sync; library candidate. Required once per app. */
-@media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-    scroll-behavior: auto !important;
-  }
-}
-/* /mobius-ui:ReducedMotion */
-
-/* Centered application rail on one continuous Möbius canvas. */
-@media (min-width: 900px) {
-  .sk-header { width: min(100%, 760px); margin-inline: auto; }
-}
+/* a first heading that repeats the screen's own title */
+.sk-md--titled > h1:first-child { display: none; }
+.sk-md > :first-child { margin-top: 0; padding-top: 0; border-top: 0; }
+.sk-md pre, .sk-md table { scrollbar-width: none; }
+.sk-plain { margin: 0; white-space: pre-wrap; font-family: var(--font); }
 `
-
-const HAMMER = <ToolsSkills aria-hidden="true" />
-const REFRESH = <ArrowRotateCw aria-hidden="true" />
-const SEARCH = <Search aria-hidden="true" />
-const CHEV = <ChevronRight aria-hidden="true" />
-const BACK = <ArrowLeft aria-hidden="true" />
-const BOOK = <BookOpen aria-hidden="true" />
-const TRASH = <Trash aria-hidden="true" />
-const EXTERNAL = <ExternalLink aria-hidden="true" />
 
 // How many card summaries to warm eagerly after a scan. A large catalog holds
 // hundreds of skills; prefetching all of them would fire hundreds of raw
@@ -407,59 +171,83 @@ function initialOnline() {
   return true
 }
 
-function ProvChips({ provenance, uses, compat }) {
-  const chip = provenanceChip(provenance)
-  const usage = usageLabel(uses)
-  // Older platforms can list the skill files but cannot report provenance or
-  // usage. Omit the metadata row there instead of filling every card with an
-  // unhelpful "unknown" chip.
-  if (!provenance && !usage && !compat) return null
+// Short facts on one line, separated the same way in every row.
+function Meta({ items }) {
+  return items.filter(Boolean).map((item, i) => <Fragment key={i}>{i ? ' · ' : ''}{item}</Fragment>)
+}
+
+function thingsToKnow(compat) {
+  return `${compat.caveats.length} ${compat.caveats.length === 1 ? 'thing' : 'things'} to know`
+}
+
+// The compatibility verdict: a dot and words. Where the notes can be opened
+// from it, it is a button.
+function CompatNote({ inst, compat, onOpen, expanded, title, className }) {
+  if (inst?.status === 'unsupported') {
+    return <span title={inst.reason}><StatusIndicator state="waiting" label={inst.chip} /></span>
+  }
+  if (!compat) return null
+  if (compat.ok) return <StatusIndicator state="success" label="Works with Möbius" />
+  if (!onOpen) return <StatusIndicator state="waiting" label={thingsToKnow(compat)} />
   return (
-    <span className="sk-provrow">
-      <span className={`sk-prov ${chip.kind}`} title={chip.title}>{chip.label}</span>
-      {usage && <span className="sk-uses">{usage}</span>}
-      {compat && (compat.ok ? (
-        <span className="sk-compat is-ok sm">✓ Works with Möbius</span>
-      ) : (
-        <span className="sk-compat is-warn sm" title="Open the skill to see the notes">
-          ⚠ {compat.caveats.length} {compat.caveats.length === 1 ? 'thing' : 'things'} to know
-        </span>
-      ))}
-    </span>
+    <Button variant="ghost" size="sm" className={className} onClick={onOpen} title={title} aria-expanded={expanded}
+      iconEnd={expanded === undefined ? <ChevronRight aria-hidden="true" /> : <ChevronDown aria-hidden="true" />}>
+      <StatusIndicator state="waiting" label={thingsToKnow(compat)} />
+    </Button>
   )
 }
 
-function InstalledRows({ rows, onOpen, compatById }) {
-  return rows.map((skill) => (
-    <button key={skill.id} className="sk-row" onClick={() => onOpen(skill.id)} title={`Open “${skill.title}”`}>
-      <span className="sk-rowicon" aria-hidden="true">{HAMMER}</span>
-      <span className="sk-rowbody">
-        <span className="sk-rowname">{skill.title}</span>
-        <span className="sk-rowslug">{skill.id}</span>
-        {skill.description && <span className="sk-rowdesc">{skill.description}</span>}
-        <ProvChips provenance={skill.provenance} uses={skill.uses} compat={compatById[skill.id]} />
-      </span>
-      <span className="sk-chev" aria-hidden="true">{CHEV}</span>
-    </button>
-  ))
+function CompatNotes({ compat }) {
+  return (
+    <Alert tone="warning" title="Good to know">
+      <ul className="sk-list-notes">{compat.caveats.map((c) => <li key={c.kind}>{c.text}</li>)}</ul>
+    </Alert>
+  )
 }
 
-function RegistryRows({ rows, onOpen }) {
-  return rows.map((skill) => (
-    <button key={skill.key} className="sk-row" onClick={() => onOpen(skill)} title={`Review “${skill.name}” in the registry`}>
-      <span className="sk-rowicon" aria-hidden="true">{BOOK}</span>
-      <span className="sk-rowbody">
-        <span className="sk-rowname">{skill.name}</span>
-        <span className="sk-rowslug">{skill.path}</span>
-        {skill.description && <span className="sk-rowdesc">{skill.description}</span>}
-        <span className="sk-provrow">
-          <span className="sk-prov available">not installed</span>
-          <span className="sk-uses">{skill.sourceLabel}</span>
-        </span>
-      </span>
-      <span className="sk-chev" aria-hidden="true">{CHEV}</span>
-    </button>
-  ))
+function InstalledRows({ rows, onOpen, compatById, label }) {
+  return (
+    <List className="sk-rows" label={label}>
+      {rows.map((skill) => {
+        const chip = provenanceChip(skill.provenance)
+        const usage = usageLabel(skill.uses)
+        const compat = compatById[skill.id]
+        return (
+          <ListRow key={skill.id} wrap chevron onClick={() => onOpen(skill.id)} title={skill.title}
+            subtitle={<>
+              {skill.description && <span className="sk-desc">{skill.description}</span>}
+              <span className="sk-meta">
+                <Meta items={[
+                  <span className="sk-mono">{skill.id}</span>,
+                  // Older platforms can list the skill files but cannot report
+                  // provenance or usage; leave the fact out there instead of
+                  // filling every row with an unhelpful "unknown".
+                  (skill.provenance || usage || compat) && <span title={chip.title}>{chip.label}</span>,
+                  usage,
+                ]} />
+              </span>
+              {compat && <span className="sk-meta"><CompatNote compat={compat} /></span>}
+            </>} />
+        )
+      })}
+    </List>
+  )
+}
+
+function RegistryRows({ rows, onOpen, label }) {
+  return (
+    <List className="sk-rows" label={label}>
+      {rows.map((skill) => (
+        <ListRow key={skill.key} wrap chevron onClick={() => onOpen(skill)} title={skill.name}
+          subtitle={<>
+            {skill.description && <span className="sk-desc">{skill.description}</span>}
+            <span className="sk-meta">
+              <Meta items={[<span className="sk-mono">{skill.path}</span>, 'not installed', skill.sourceLabel]} />
+            </span>
+          </>} />
+      ))}
+    </List>
+  )
 }
 
 // One catalog card. Summaries prefetch in the background after the source
@@ -488,24 +276,24 @@ export function CatalogCard({ skill, desc, installed, busy, anyBusy, compat, can
   const inst = installability(skill, compat)
   const supported = inst.status !== 'unsupported'
   return (
-    <div ref={ref} className="sk-card">
+    <Card ref={ref} as="li" variant="plain" className="sk-card">
       <button type="button" className="sk-cardopen" onClick={onOpen}>
-        <h3>
+        <h3 className="sk-cardname">
           {skill.name}
-          {installed && <span className="sk-prov installed">installed</span>}
+          {installed && <Badge>installed</Badge>}
         </h3>
-        <p className="sk-carddesc">
+        <p className="sk-desc">
           {loaded ? desc.description
             : desc === 'failed' ? 'Could not load SKILL.md.'
               : 'Loading summary…'}
         </p>
       </button>
-      <div className="sk-cardbtns">
+      <Stack direction="row" gap={2} align="center">
         {/* Install arms only once the exact SKILL.md AND its compat verdict
             are in hand — a quick tap can never install unreviewed bytes. On a
             failed fetch it stays disabled and Retry takes its place beside it. */}
-        <button
-          className="sk-btn"
+        <Button
+          size="sm" className="sk-install"
           // `anyBusy` (an install of ANY card in flight) disables the rest, so
           // installs never overlap — a completing install can't re-enable a
           // sibling that a stale write is about to touch. Enabled ONLY when the
@@ -522,45 +310,28 @@ export function CatalogCard({ skill, desc, installed, busy, anyBusy, compat, can
           }
         >
           {!canInstall ? 'Update needed' : inst.status === 'unsupported' ? 'Unsupported' : installed ? 'Installed' : busy ? 'Installing…' : 'Install'}
-        </button>
+        </Button>
         {desc === 'failed' && supported && (
-          <button
-            className="sk-btn ghost"
-            onClick={(e) => { e.stopPropagation(); onRetry() }}
-          >
-            Retry
-          </button>
+          <Button variant="outline" size="sm" onClick={(e) => { e.stopPropagation(); onRetry() }}>Retry</Button>
         )}
-        {inst.status === 'unsupported' ? (
-          <span className="sk-compat is-warn" title={inst.reason}>
-            ⚠ {inst.chip}
-          </span>
-        ) : compat && (compat.ok ? (
-          <span className="sk-compat is-ok">✓ Works with Möbius</span>
-        ) : (
-          <button
-            className="sk-compat is-warn"
-            onClick={(e) => { e.stopPropagation(); onCaveats() }}
-            title="See what to know before installing"
-          >
-            ⚠ {compat.caveats.length} {compat.caveats.length === 1 ? 'thing' : 'things'} to know
-          </button>
-        ))}
-      </div>
-    </div>
+        <CompatNote inst={inst} compat={compat} title="See what to know before installing"
+          onOpen={(e) => { e.stopPropagation(); onCaveats() }} />
+      </Stack>
+    </Card>
   )
 }
 
 // The catalog screen: curated sources → one git-trees scan each → flat cards.
 // Rendered as a hidden-not-unmounted overlay so scan results and scroll
 // survive closing and reopening it.
-function CatalogScreen({ visible, authHeaders, existingSkills, canInstall, installContractVersion, onInstalled, onClose, target }) {
+function CatalogScreen({ visible, authHeaders, existingSkills, canInstall, installContractVersion, onInstalled, onClose, target, syncStatus }) {
   const [sources, setSources] = useState(DEFAULT_SOURCES)
   const [open, setOpen] = useState(null) // { source } | null = source list
   const [skillList, setSkillList] = useState(null)
   const [descs, setDescs] = useState({}) // dir -> { ...summary, raw } | 'loading' | 'failed'
   const [filter, setFilter] = useState('')
   const [detailDir, setDetailDir] = useState(null) // dir open as a full page
+  const [direct, setDirect] = useState(false) // opened on one skill, not by browsing
   const [showCaveats, setShowCaveats] = useState(false)
   const [busyDir, setBusyDir] = useState(null)
   const [scanBusy, setScanBusy] = useState(false)
@@ -664,7 +435,7 @@ function CatalogScreen({ visible, authHeaders, existingSkills, canInstall, insta
   const openSource = async (source, targetDir = null) => {
     prefetcherRef.current?.cancel()
     const token = guardRef.current.next()
-    setOpen({ source })
+    setOpen({ source }); setDirect(targetDir !== null)
     setSkillList(null); setDescs({}); setFilter(''); setDetailDir(null)
     setScanBusy(true); setError(null); setNotice(null)
     inflightRef.current = new Set()
@@ -720,15 +491,20 @@ function CatalogScreen({ visible, authHeaders, existingSkills, canInstall, insta
   }
 
   useEffect(() => {
-    if (!visible || !target || consumedTargetRef.current === target.key) return
-    consumedTargetRef.current = target.key
-    openSource(target.source, target.dir)
+    if (!visible) return
+    if (target && consumedTargetRef.current !== target.key) {
+      consumedTargetRef.current = target.key
+      openSource(target.source, target.dir)
+    } else if (direct) {
+      // Browsing the catalogs later starts at their list, not at that one skill.
+      backToSources()
+    }
   }, [visible, target])
 
   const backToSources = () => {
     prefetcherRef.current?.cancel()
     guardRef.current.cancel() // in-flight scan/preview responses become stale
-    setOpen(null)
+    setOpen(null); setDirect(false)
     setSkillList(null); setError(null); setNotice(null); setDetailDir(null); setFilter('')
     listScrollRef.current = 0
     if (scrollRef.current) scrollRef.current.scrollTop = 0
@@ -818,6 +594,12 @@ function CatalogScreen({ visible, authHeaders, existingSkills, canInstall, insta
     return skillList.filter((s) => s.dir.toLowerCase().includes(q))
   }, [skillList, filter])
 
+  // The way back is one step, named after the screen it opens. A skill opened
+  // straight from search or an installed skill goes back to where it came from.
+  const back = !open || direct ? { label: 'Skills', onClick: onClose }
+    : detailDir ? { label: open.source.label, onClick: () => setDetailDir(null) }
+      : { label: 'Skill catalogs', onClick: backToSources }
+
   const detailName = detailDir ? detailDir.split('/').pop() : null
   const detailSkill = detailDir && skillList ? skillList.find((s) => s.dir === detailDir) : null
   // Installed-ness compares the id an install would actually create (lowercased
@@ -891,50 +673,17 @@ function CatalogScreen({ visible, authHeaders, existingSkills, canInstall, insta
   }
 
   return (
-    <div className="sk-cat" style={visible ? undefined : { display: 'none' }} aria-hidden={!visible}>
-      <div className="sk-detail-head">
-        <div className="sk-detail-head-inner">
-        <button ref={backRef} className="sk-back" onClick={onClose} aria-label="Back to skills">
-          {BACK}
-        </button>
-        {/* Full breadcrumb chain — tap any ancestor to jump straight back to it. */}
-        <nav className="sk-crumbs" aria-label="Catalog navigation">
-          {open ? (
-            <button className="sk-crumb" onClick={backToSources}>Skill catalogs</button>
-          ) : (
-            <span className="sk-crumb cur">Skill catalogs</span>
-          )}
-          {open && <ChevronRight className="sk-crumbsep" aria-hidden="true" />}
-          {open && (detailDir ? (
-            <button className="sk-crumb" onClick={() => setDetailDir(null)}>{open.source.label}</button>
-          ) : (
-            <span className="sk-crumb cur">{open.source.label}</span>
-          ))}
-          {detailDir && <ChevronRight className="sk-crumbsep" aria-hidden="true" />}
-          {detailDir && <span className="sk-crumb cur">{detailName}</span>}
-        </nav>
-        {detailDir && open && (
-          <div className="sk-detail-actions">
-            {detailInst.status === 'unsupported' ? (
-              <span className="sk-compat is-warn" title={detailInst.reason}>
-                ⚠ {detailInst.chip}
-              </span>
-            ) : compat && (compat.ok ? (
-              <span className="sk-compat is-ok">✓ Works with Möbius</span>
-            ) : (
-              <button
-                className="sk-compat is-warn"
-                onClick={() => setShowCaveats((v) => !v)}
-                aria-expanded={showCaveats}
-              >
-                ⚠ {compat.caveats.length} {compat.caveats.length === 1 ? 'thing' : 'things'} to know
-              </button>
-            ))}
+    <AppShell
+      className="sk-cat" style={visible ? undefined : { display: 'none' }} aria-hidden={!visible}
+      bodyRef={scrollRef}
+      header={(
+        <AppHeader
+          back={{ ref: backRef, ...back }}
+          actions={detailDir && open ? <>
             {/* Same arming rule as the cards: no install before the exact
                 SKILL.md and its verdict are on screen, and never when the closed
                 result is anything but installable. */}
-            <button
-              className="sk-btn"
+            <Button
               disabled={!canInstall || busyDir !== null || (detailInstalled && !detailCanUpdate) || detailInst.status !== 'installable' || !detailLoaded}
               onClick={() => (detailInstalled
                 ? update(open.source, detailDir, detailUpdateTarget)
@@ -955,140 +704,117 @@ function CatalogScreen({ visible, authHeaders, existingSkills, canInstall, insta
                       : detailUpdateTarget ? 'Update unavailable'
                         : detailInstalled ? 'Managed elsewhere'
                         : 'Install'}
-            </button>
-            <a
-              className="sk-iconbtn"
-              href={githubSkillUrl(open.source, detailDir, open.oid)}
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label="View on GitHub"
+            </Button>
+            <IconButton
+              variant="outline" icon={<ExternalLink />} label="View on GitHub"
               title="View on GitHub (at the reviewed revision)"
-            >{EXTERNAL}</a>
-          </div>
-        )}
-        </div>
-      </div>
-      {error && <div className="sk-alert is-error" role="alert">{error}</div>}
-      {notice && !error && <div className="sk-alert" role="status">{notice}</div>}
-      {!canInstall && (
-        <div className="sk-alert" role="status">
-          Browsing still works. Installing from catalogs needs a newer Möbius version.
-        </div>
-      )}
-      {detailDir && showCaveats && compat && !compat.ok && (
-        <ul className="sk-caveats" role="status">
-          {compat.caveats.map((c) => <li key={c.kind}>{c.text}</li>)}
-        </ul>
-      )}
-      <div className="sk-scroll" ref={scrollRef}>
-        <div className="sk-page">
-          {!open && (
-            <>
-              <p className="sk-cat-note">
-                Public catalogs that host installable skills. Open one to see every skill it
-                holds. For a broader search or a custom skill, ask in whichever chat you choose.
-              </p>
-              <div className="sk-list">
-                {sources.map((s) => (
-                  <button key={sourceKey(s)} className="sk-row" onClick={() => openSource(s)}>
-                    <span className="sk-rowicon" aria-hidden="true">{BOOK}</span>
-                    <span className="sk-rowbody">
-                      <div className="sk-rowname">{s.label}</div>
-                      <div className="sk-rowslug">{s.repo}{s.path ? `/${s.path}` : ''}</div>
-                      {s.blurb && <div className="sk-rowdesc">{s.blurb}</div>}
-                    </span>
-                    <span className="sk-chev" aria-hidden="true">{CHEV}</span>
-                  </button>
-                ))}
-              </div>
-            </>
+              href={githubSkillUrl(open.source, detailDir, open.oid)} target="_blank" rel="noopener noreferrer"
+            />
+          </> : undefined}
+        >
+          {(error || notice || !canInstall) && (
+            <Stack gap={2}>
+              {error && <Alert tone="danger">{error}</Alert>}
+              {notice && !error && <Alert tone="success">{notice}</Alert>}
+              {!canInstall && (
+                <Alert>Browsing still works. Installing from catalogs needs a newer Möbius version.</Alert>
+              )}
+            </Stack>
           )}
+        </AppHeader>
+      )}
+    >
+      <ContentContainer>
+        <PageHeader large title={detailDir ? detailName : open ? open.source.label : 'Skill catalogs'} description={syncStatus} />
+        {!open && (
+          <Stack gap={4}>
+            <p className="m-section__description">
+              Public catalogs that host installable skills. Open one to see every skill it
+              holds. For a broader search or a custom skill, ask in whichever chat you choose.
+            </p>
+            <List className="sk-rows" label="Skill catalogs">
+              {sources.map((s) => (
+                <ListRow key={sourceKey(s)} wrap chevron onClick={() => openSource(s)} title={s.label}
+                  subtitle={<>
+                    {s.blurb && <span className="sk-desc">{s.blurb}</span>}
+                    <span className="sk-meta sk-mono">{s.repo}{s.path ? `/${s.path}` : ''}</span>
+                  </>} />
+              ))}
+            </List>
+          </Stack>
+        )}
 
-          {detailDir && (
-            detailEntry === 'failed' ? (
-              <div className="sk-empty">
-                <div className="sk-empty-mark" aria-hidden="true">⚠️</div>
-                <div className="sk-empty-title">Couldn’t load this skill</div>
-                <p className="sk-empty-text">
-                  SKILL.md for “{detailName}” couldn’t be fetched from GitHub, so
-                  it can’t be reviewed — and Install stays off until it can.
-                </p>
-                <button className="sk-retry" onClick={() => retryDescription(detailDir)}>Try again</button>
-                {open && (
-                  <a className="sk-btn ghost" href={githubSkillUrl(open.source, detailDir, open.oid)} target="_blank" rel="noopener noreferrer">
-                    Read on GitHub {EXTERNAL}
-                  </a>
-                )}
+        {detailDir && (
+          <Stack gap={4}>
+            {(detailInst.status === 'unsupported' || compat) && (
+              <div>
+                <CompatNote className="sk-notes" inst={detailInst} compat={compat} expanded={showCaveats} onOpen={() => setShowCaveats((v) => !v)} />
               </div>
+            )}
+            {showCaveats && compat && !compat.ok && <CompatNotes compat={compat} />}
+            {detailEntry === 'failed' ? (
+              <ErrorState title="Couldn’t load this skill" onRetry={() => retryDescription(detailDir)}
+                actions={open && (
+                  <Button variant="outline" iconEnd={<ExternalLink />} href={githubSkillUrl(open.source, detailDir, open.oid)}
+                    target="_blank" rel="noopener noreferrer">Read on GitHub</Button>
+                )}>
+                SKILL.md for “{detailName}” couldn’t be fetched from GitHub, so
+                it can’t be reviewed — and Install stays off until it can.
+              </ErrorState>
             ) : detailLoaded ? (
               canInstall ? (
-                <div className="sk-md" onClick={onDetailClick} dangerouslySetInnerHTML={{ __html: detailHtml }} />
+                <div className={parseSkill('SKILL.md', detailEntry.raw || '').title === detailName ? 'sk-md sk-md--titled' : 'sk-md'}
+                  onClick={onDetailClick} dangerouslySetInnerHTML={{ __html: detailHtml }} />
               ) : (
                 <pre className="sk-md sk-plain">{parseSkill('SKILL.md', detailEntry.raw || '').content || ''}</pre>
               )
             ) : (
-              <div className="sk-empty"><div className="sk-spinner" /></div>
-            )
-          )}
+              <LoadingState />
+            )}
+          </Stack>
+        )}
 
-          {open && !detailDir && (
-            <>
-              {skillList !== null && skillList.length > 8 && (
-                <div className="sk-searchwrap">
-                  <div className="sk-search">
-                    {SEARCH}
-                    <input
-                      className="sk-input" type="search" value={filter}
-                      placeholder={`Filter ${skillList.length} skills…`}
-                      onChange={(e) => setFilter(e.target.value)}
-                      aria-label="Filter skills"
-                    />
-                  </div>
-                </div>
-              )}
-              {skillList !== null && (
-                <div className="sk-cat-count">
-                  {skillList.length} {skillList.length === 1 ? 'skill' : 'skills'}
-                </div>
-              )}
-              {scanBusy && (
-                <div className="sk-empty"><div className="sk-spinner" /><div className="sk-empty-title">Scanning {open.source.repo}…</div></div>
-              )}
-              {shown && shown.length > 0 && (
-                <div className="sk-cards">
-                  {shown.map((s) => (
-                    <CatalogCard
-                      key={s.dir}
-                      skill={s}
-                      desc={descs[s.dir]}
-                      installed={existingSkills.has(s.id) || !!catalogUpdateTarget(existingSkills, open.source, s.dir, s.id)}
-                      busy={busyDir === s.dir}
-                      anyBusy={busyDir !== null}
-                      compat={compatByDir[s.dir] || null}
-                      canInstall={canInstall}
-                      onOpen={() => openSkillPage(s.dir)}
-                      onLoad={() => loadDescription(open.source, s.dir, open.oid, open.token)}
-                      onInstall={() => install(open.source, s.dir)}
-                      onCaveats={() => openSkillPage(s.dir, true)}
-                      onRetry={() => retryDescription(s.dir)}
-                    />
-                  ))}
-                </div>
-              )}
-              {shown && shown.length === 0 && !scanBusy && (
-                <div className="sk-empty">
-                  <div className="sk-empty-mark" aria-hidden="true">{SEARCH}</div>
-                  <div className="sk-empty-title">{skillList.length ? 'No matches' : 'No skills here'}</div>
-                  <p className="sk-empty-text">
-                    {skillList.length ? `No skills match “${filter}”.` : 'No SKILL.md files found in this source.'}
-                  </p>
-                </div>
-              )}
-            </>
-          )}
-        </div>
-      </div>
-    </div>
+        {open && !detailDir && (
+          <Stack gap={3}>
+            {skillList?.length > 8 && (
+              <div className="sk-filter">
+                <SearchField value={filter} onChange={setFilter} label="Filter skills" placeholder={`Filter ${skillList.length} skills…`} />
+              </div>
+            )}
+            {skillList !== null && (
+              <p className="m-section__description">{skillList.length} {skillList.length === 1 ? 'skill' : 'skills'}</p>
+            )}
+            {scanBusy && <LoadingState label={`Scanning ${open.source.repo}…`} />}
+            {shown && shown.length > 0 && (
+              <Stack as="ul" gap={0} className="sk-cards" aria-label="Skills in this catalog">
+                {shown.map((s) => (
+                  <CatalogCard
+                    key={s.dir}
+                    skill={s}
+                    desc={descs[s.dir]}
+                    installed={existingSkills.has(s.id) || !!catalogUpdateTarget(existingSkills, open.source, s.dir, s.id)}
+                    busy={busyDir === s.dir}
+                    anyBusy={busyDir !== null}
+                    compat={compatByDir[s.dir] || null}
+                    canInstall={canInstall}
+                    onOpen={() => openSkillPage(s.dir)}
+                    onLoad={() => loadDescription(open.source, s.dir, open.oid, open.token)}
+                    onInstall={() => install(open.source, s.dir)}
+                    onCaveats={() => openSkillPage(s.dir, true)}
+                    onRetry={() => retryDescription(s.dir)}
+                  />
+                ))}
+              </Stack>
+            )}
+            {shown && shown.length === 0 && !scanBusy && (
+              <EmptyState icon={<Search />} title={skillList.length ? 'No matches' : 'No skills here'}>
+                {skillList.length ? `No skills match “${filter}”.` : 'No SKILL.md files found in this source.'}
+              </EmptyState>
+            )}
+          </Stack>
+        )}
+      </ContentContainer>
+    </AppShell>
   )
 }
 
@@ -1546,10 +1272,12 @@ export default function SkillsApp({ appId, token }) {
     copyTimerRef.current = setTimeout(() => setCopyState(''), 1800)
   }
 
-  const syncPill = !online
-    ? <div className="sk-sync-pill" role="status">Offline</div>
+  // Silent when healthy: a word in the header only when offline or when a
+  // refresh failed.
+  const syncStatus = !online
+    ? <span role="status"><StatusIndicator state="waiting" label="Offline" /></span>
     : (loadError && skills)
-      ? <div className="sk-sync-pill is-error" role="status">Couldn’t refresh</div>
+      ? <span role="status"><StatusIndicator state="error" label="Couldn’t refresh" /></span>
       : null
 
   // ---- Detail view ----
@@ -1559,98 +1287,90 @@ export default function SkillsApp({ appId, token }) {
     return (
       <div className="sk-root">
         <style>{CSS}</style>
-        {syncPill}
-        <div className="sk-detail-head">
-          <div className="sk-detail-head-inner">
-            <button className="sk-back" onClick={closeSkill} aria-label="Back to skills">{BACK}</button>
-            <div className="sk-detail-title">{detailParsed?.title || current.title}</div>
-            <button
-              className={`sk-copybtn${copyState === 'ok' ? ' is-done' : ''}`}
-              onClick={copyCurrentSkill}
-              disabled={!detailParsed}
-              aria-label={copyState === 'ok' ? 'Copied' : copyState === 'fail' ? 'Copy failed' : 'Copy skill content'}
-              title="Copy skill content"
+        <AppShell
+          bodyRef={mainScrollRef}
+          header={(
+            <AppHeader
+              back={{ label: 'Skills', onClick: closeSkill }}
+              actions={<>
+                <IconButton
+                  label={copyState === 'ok' ? 'Copied' : copyState === 'fail' ? 'Copy failed' : 'Copy skill content'}
+                  title="Copy skill content" icon={copyState === 'ok' ? <Check /> : <Copy />}
+                  onClick={copyCurrentSkill} disabled={!detailParsed}
+                />
+                {removable && (
+                  <Tooltip content="Delete – removes the skill (asks once more before deleting)">
+                    <IconButton
+                      label={removeArmed ? 'Tap again to remove this skill' : 'Remove this skill'} title={undefined}
+                      icon={<Trash />} variant={removeArmed ? 'outline' : 'ghost'} color={removeArmed ? 'danger' : undefined}
+                      disabled={removeBusy} onClick={() => (removeArmed ? uninstallCurrent() : setRemoveArmed(true))}
+                    />
+                  </Tooltip>
+                )}
+              </>}
             >
-              {copyState === 'ok'
-                ? <Check width={15} height={15} aria-hidden="true" />
-                : <Copy width={15} height={15} aria-hidden="true" />}
-            </button>
-            {removable && (
-              <button
-                className={`sk-iconbtn${removeArmed ? ' is-armed' : ''}`}
-                disabled={removeBusy}
-                onClick={() => (removeArmed ? uninstallCurrent() : setRemoveArmed(true))}
-                aria-label={removeArmed ? 'Tap again to remove this skill' : 'Remove this skill'}
-              >{TRASH}<span className="sk-tip" aria-hidden="true">Delete – removes the skill (asks once more before deleting)</span></button>
-            )}
-          </div>
-        </div>
-        {removeArmed && !removeError && (
-          <div className="sk-alert" role="status">Tap the bin again to remove “{current.id}”. Its bytes are saved to git history first.</div>
-        )}
-        {removeError && <div className="sk-alert is-error" role="alert">{removeError}</div>}
-        {linkNotice && !removeError && (
-          <div className="sk-alert" role="status">{linkNotice}</div>
-        )}
-        <div className="sk-scroll" ref={mainScrollRef}>
-          <div className="sk-detailmeta">
-            <ProvChips provenance={current.provenance} uses={current.uses} />
-            {detailParsed?.version && (
-              <span className="sk-uses">version {detailParsed.version}</span>
-            )}
-            {current.commit && current.sourceRepo && current.sourcePath && (
-              /* the exact reviewed+installed revision — same OID the catalog
-                 pinned at install time, straight from provenance. Built through
-                 the one segment-encoding helper (like the catalog links), so a
-                 path with #, ?, spaces, etc. can't point at different bytes. */
-              <a
-                className="sk-srclink"
-                href={githubSkillUrl({ repo: current.sourceRepo }, current.sourcePath, current.commit)}
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                source @ {current.commit.slice(0, 7)}
-              </a>
-            )}
-            {compatInfo && (compatInfo.ok ? (
-              <span className="sk-compat is-ok">✓ Works with Möbius</span>
-            ) : (
-              <button
-                className="sk-compat is-warn"
-                onClick={() => setShowInstCaveats((v) => !v)}
-                aria-expanded={showInstCaveats}
-              >
-                ⚠ {compatInfo.caveats.length} {compatInfo.caveats.length === 1 ? 'thing' : 'things'} to know
-              </button>
-            ))}
-            {skillsMode === 'full' && registryMatch
-              && currentUpdateAvailability.supported && (
-              <button className="sk-btn ghost" onClick={() => openRegistrySkill(registryMatch)}>
-                Review update
-              </button>
-            )}
-          </div>
-          {compatInfo && !compatInfo.ok && showInstCaveats && (
-            <ul className="sk-caveats in-page" role="status">
-              {compatInfo.caveats.map((c) => <li key={c.kind}>{c.text}</li>)}
-            </ul>
+              {removeError ? (
+                <Alert tone="danger">{removeError}</Alert>
+              ) : (removeArmed || linkNotice) && (
+                <Stack gap={2}>
+                  {removeArmed && (
+                    <Alert tone="warning">Tap the bin again to remove “{current.id}”. Its bytes are saved to git history first.</Alert>
+                  )}
+                  {linkNotice && <Alert>{linkNotice}</Alert>}
+                </Stack>
+              )}
+            </AppHeader>
           )}
-          {currentContent?.status === 'failed' ? (
-            <div className="sk-empty">
-              <div className="sk-empty-mark" aria-hidden="true">⚠️</div>
-              <div className="sk-empty-title">Couldn’t load this skill</div>
-              <p className="sk-empty-text">The file for “{current.id}” couldn’t be read. Try refreshing, or ask the agent to check it.</p>
-            </div>
-          ) : currentContent?.status === 'ready' ? (
-            skillsMode === 'legacy' ? (
-              <pre className="sk-md sk-plain">{detailParsed?.content || currentContent.text || ''}</pre>
-            ) : (
-              <div className="sk-md" onClick={onDetailClick} dangerouslySetInnerHTML={{ __html: detailHtml }} />
-            )
-          ) : (
-            <div className="sk-empty"><div className="sk-spinner" /></div>
-          )}
-        </div>
+        >
+          <ContentContainer>
+            <PageHeader large title={detailParsed?.title || current.title} description={syncStatus} />
+            <Stack gap={4}>
+              <Stack direction="row" gap={2} align="center">
+                <span className="sk-meta">
+                  <Meta items={[
+                    (current.provenance || current.uses > 0) && (
+                      <span title={provenanceChip(current.provenance).title}>{provenanceChip(current.provenance).label}</span>
+                    ),
+                    usageLabel(current.uses),
+                    detailParsed?.version && `version ${detailParsed.version}`,
+                    /* the exact reviewed+installed revision — same OID the catalog
+                       pinned at install time, straight from provenance. Built through
+                       the one segment-encoding helper (like the catalog links), so a
+                       path with #, ?, spaces, etc. can't point at different bytes. */
+                    current.commit && current.sourceRepo && current.sourcePath && (
+                      <a href={githubSkillUrl({ repo: current.sourceRepo }, current.sourcePath, current.commit)}
+                        target="_blank" rel="noopener noreferrer">source @ {current.commit.slice(0, 7)}</a>
+                    ),
+                    compatInfo?.ok && <CompatNote compat={compatInfo} />,
+                  ]} />
+                </span>
+                {compatInfo && !compatInfo.ok && (
+                  <CompatNote className="sk-notes" compat={compatInfo} expanded={showInstCaveats} onOpen={() => setShowInstCaveats((v) => !v)} />
+                )}
+                {skillsMode === 'full' && registryMatch
+                  && currentUpdateAvailability.supported && (
+                  <Button variant="outline" size="sm" onClick={() => openRegistrySkill(registryMatch)}>
+                    Review update
+                  </Button>
+                )}
+              </Stack>
+              {compatInfo && !compatInfo.ok && showInstCaveats && <CompatNotes compat={compatInfo} />}
+              {currentContent?.status === 'failed' ? (
+                <ErrorState title="Couldn’t load this skill">
+                  The file for “{current.id}” couldn’t be read. Try refreshing, or ask the agent to check it.
+                </ErrorState>
+              ) : currentContent?.status === 'ready' ? (
+                skillsMode === 'legacy' ? (
+                  <pre className="sk-md sk-plain">{detailParsed?.content || currentContent.text || ''}</pre>
+                ) : (
+                  <div className="sk-md sk-md--titled" onClick={onDetailClick} dangerouslySetInnerHTML={{ __html: detailHtml }} />
+                )
+              ) : (
+                <LoadingState />
+              )}
+            </Stack>
+          </ContentContainer>
+        </AppShell>
       </div>
     )
   }
@@ -1661,175 +1381,106 @@ export default function SkillsApp({ appId, token }) {
   return (
     <div className="sk-root">
       <style>{CSS}</style>
-      {syncPill}
-      <header className="sk-header" aria-hidden={catalogOpen ? 'true' : undefined} inert={catalogOpen}>
-        <div className="sk-header-inner">
-        <div className="sk-brand">
-          <span className="sk-mark">
-            {appId ? (
-              <img
-                src={`/api/apps/${appId}/icon?size=64`}
-                alt=""
-                width={34}
-                height={34}
-                onError={(e) => {
-                  e.currentTarget.style.display = 'none'
-                  const f = e.currentTarget.nextElementSibling
-                  if (f) f.style.display = 'flex'
-                }}
-              />
-            ) : null}
-            <span className="sk-mark-fallback" aria-hidden="true">·</span>
-          </span>
-          <div>
-            <h1 className="sk-title">Skills</h1>
-            {skills && (
-              <span className="sk-subtitle">
-                {`${skills.length} installed${registryItems ? ` · ${registryItems.length} in registry` : ''}`}
-              </span>
+      <AppShell
+        aria-hidden={catalogOpen ? 'true' : undefined} inert={catalogOpen}
+        bodyRef={mainScrollRef}
+        header={(
+          <AppHeader
+            title="Skills"
+            icon={<AppIcon name="Skills" src={appId ? `/api/apps/${appId}/icon?size=64` : undefined} size={34} />}
+            subtitle={<Meta items={[
+              syncStatus,
+              skills && `${skills.length} installed`,
+              skills && registryItems && `${registryItems.length} in registry`,
+            ]} />}
+            actions={<>
+              <Tooltip content="Browse – look at the public skill catalogs">
+                <IconButton label="Browse skill catalogs" title={undefined} icon={<BookOpen />} onClick={openCatalog} />
+              </Tooltip>
+              <Tooltip content="Refresh – update the skills list">
+                <IconButton label="Refresh skills" title={undefined} icon={<ArrowRotateCw />} onClick={refresh} loading={refreshing} />
+              </Tooltip>
+            </>}
+          >
+            {skills !== null && (
+              <SearchField autoFocus value={query} onChange={setQuery}
+                placeholder="Search installed and registry skills…" label="Search installed and registry skills" />
             )}
-          </div>
-        </div>
-        <button className="sk-iconbtn" onClick={openCatalog} aria-label="Browse skill catalogs">
-          {BOOK}<span className="sk-tip" aria-hidden="true">Browse – look at the public skill catalogs</span>
-        </button>
-        <button className={`sk-iconbtn${refreshing ? ' is-spinning' : ''}`} onClick={refresh} disabled={refreshing} aria-label="Refresh skills">
-          {REFRESH}<span className="sk-tip" aria-hidden="true">Refresh – update the skills list</span>
-        </button>
-        </div>
-      </header>
-
-      <div className="sk-scroll" ref={mainScrollRef} aria-hidden={catalogOpen ? 'true' : undefined} inert={catalogOpen}>
-        <div className="sk-page">
-        {skills !== null && (
-          <div className="sk-searchwrap">
-            <div className="sk-search">
-              {SEARCH}
-              <input className="sk-input" type="search" autoFocus value={query} placeholder="Search installed and registry skills…"
-                onChange={(e) => setQuery(e.target.value)} aria-label="Search installed and registry skills" />
-            </div>
-          </div>
+          </AppHeader>
         )}
+      >
+        <ContentContainer>
+          {loading && <LoadingState label="Loading skills…" />}
 
-        {loading && (
-          <div className="sk-empty"><div className="sk-spinner" /><div className="sk-empty-title">Loading skills…</div></div>
-        )}
+          {initialError && <ErrorState title="Couldn’t load skills" onRetry={refresh}>{loadError}</ErrorState>}
 
-        {initialError && (
-          <div className="sk-empty">
-            <div className="sk-empty-mark" aria-hidden="true">⚠️</div>
-            <div className="sk-empty-title">Couldn’t load skills</div>
-            <p className="sk-empty-text">{loadError}</p>
-            <button className="sk-retry" onClick={refresh}>Try again</button>
-          </div>
-        )}
+          <Stack gap={6}>
+            {skills !== null && skillsMode === 'legacy' && (
+              <Alert>Read-only compatibility mode. Your skills are available; catalog installs and removals need a newer Möbius version.</Alert>
+            )}
 
-        {skills !== null && skillsMode === 'legacy' && (
-          <div className="sk-alert" role="status">
-            Read-only compatibility mode. Your skills are available; catalog installs and removals need a newer Möbius version.
-          </div>
-        )}
+            {skills !== null && skills.length === 0 && !hasQuery && (
+              <EmptyState icon={<ToolsSkills />} title="No skills yet" actions={<Button onClick={openCatalog}>Browse catalogs</Button>}>
+                Browse the public catalogs, or ask for a custom skill in whichever chat you choose.
+              </EmptyState>
+            )}
 
-        {skills !== null && skills.length === 0 && !hasQuery && (
-          <div className="sk-empty">
-            <div className="sk-empty-mark" aria-hidden="true">{HAMMER}</div>
-            <div className="sk-empty-title">No skills yet</div>
-            <p className="sk-empty-text">Browse the public catalogs, or ask for a custom skill in whichever chat you choose.</p>
-            <button className="sk-retry" onClick={openCatalog}>Browse catalogs</button>
-          </div>
-        )}
+            {skills !== null && !hasQuery && filtered.length > 0 && (
+              <InstalledRows rows={filtered} onOpen={openSkill} compatById={instCompat} label="Installed skills" />
+            )}
 
-        {skills !== null && !hasQuery && filtered.length > 0 && (
-          <div className="sk-list">
-            <InstalledRows rows={filtered} onOpen={openSkill} compatById={instCompat} />
-          </div>
-        )}
+            {skills !== null && hasQuery && (
+              <Section title={`Installed · ${filtered.length}`} aria-label="Installed">
+                {filtered.length > 0
+                  ? <InstalledRows rows={filtered} onOpen={openSkill} compatById={instCompat} label="Installed" />
+                  : <p className="m-section__description">No installed skills match “{query}”.</p>}
+              </Section>
+            )}
 
-        {skills !== null && hasQuery && (
-          <div className="sk-results" aria-label="Skill search results">
-            <section aria-labelledby="installed-results-title">
-              <div className="sk-result-head">
-                <h2 className="sk-result-title" id="installed-results-title">Installed</h2>
-                <span className="sk-result-count">{filtered.length}</span>
-              </div>
-              {filtered.length > 0 ? (
-                <div className="sk-result-list">
-                  <InstalledRows rows={filtered} onOpen={openSkill} compatById={instCompat} />
-                </div>
-              ) : (
-                <p className="sk-result-empty">No installed skills match “{query}”.</p>
-              )}
-            </section>
-
-            <section aria-labelledby="registry-results-title">
-              <div className="sk-result-head">
-                <h2 className="sk-result-title" id="registry-results-title">Available in registry</h2>
-                {!registryBusy && !registryError && (
-                  <span className="sk-result-count">
-                    {registrySearch.matches.length < registrySearch.total
-                      ? `${registrySearch.matches.length} of ${registrySearch.total}`
-                      : registrySearch.total}
-                  </span>
+            {skills !== null && hasQuery && (
+              <Section
+                title={`Available in registry${registryBusy || registryError ? ''
+                  : ` · ${registrySearch.matches.length < registrySearch.total
+                    ? `${registrySearch.matches.length} of ${registrySearch.total}`
+                    : registrySearch.total}`}`}
+                aria-label="Available in registry"
+              >
+                {registryBusy && registryItems === null ? (
+                  <Stack direction="row" gap={2} align="center" role="status">
+                    <Spinner size={16} label="" /><span className="m-section__description">Loading registry…</span>
+                  </Stack>
+                ) : registryError && registryItems === null ? (
+                  <Alert tone="warning" actions={<Button size="sm" onClick={loadRegistry}>Try again</Button>}>{registryError}</Alert>
+                ) : registrySearch.matches.length > 0 ? (
+                  <RegistryRows rows={registrySearch.matches} onOpen={openRegistrySkill} label="Available in registry" />
+                ) : (
+                  <p className="m-section__description">No not-installed skills match “{query}”.</p>
                 )}
-              </div>
-              {registryBusy && registryItems === null ? (
-                <div className="sk-result-status" role="status"><div className="sk-spinner" />Loading registry…</div>
-              ) : registryError && registryItems === null ? (
-                <div>
-                  <p className="sk-result-empty">{registryError}</p>
-                  <button className="sk-retry" onClick={loadRegistry}>Try again</button>
-                </div>
-              ) : registrySearch.matches.length > 0 ? (
-                <div className="sk-result-list">
-                  <RegistryRows rows={registrySearch.matches} onOpen={openRegistrySkill} />
-                </div>
-              ) : (
-                <p className="sk-result-empty">No not-installed skills match “{query}”.</p>
-              )}
-              {registryError && registryItems !== null && (
-                <p className="sk-result-empty">Registry refresh failed; showing the last available index.</p>
-              )}
-            </section>
-          </div>
-        )}
+                {registryError && registryItems !== null && (
+                  <p className="m-section__description">Registry refresh failed; showing the last available index.</p>
+                )}
+              </Section>
+            )}
 
-        {skills !== null && !hasQuery && systemPromptApps.length > 0 && (
-          <section className="sk-system-apps" aria-labelledby="system-prompt-apps-title">
-            <h2 className="sk-section-title" id="system-prompt-apps-title">Apps that extend the agent</h2>
-            <p className="sk-section-copy">These installed apps add always-on instructions to the agent for as long as they stay installed. Start a new chat after installing or uninstalling one to be sure the agent is working from the latest set.</p>
-            <div className="sk-app-list">
-              {systemPromptApps.map((app) => {
-                const displayName = installedAppDisplayName(app)
-                const description = typeof app.description === 'string' ? app.description.trim() : ''
-                return (
-                  <div className="sk-app-row" key={app.id}>
-                    <span className="sk-app-icon" aria-hidden="true">
-                      <img
-                        src={`/api/apps/${app.id}/icon?size=64`}
-                        alt=""
-                        width={40}
-                        height={40}
-                        loading="lazy"
-                        onError={(e) => {
-                          e.currentTarget.style.display = 'none'
-                          const fallback = e.currentTarget.nextElementSibling
-                          if (fallback) fallback.style.display = 'flex'
-                        }}
-                      />
-                      <span className="sk-app-icon-fallback">{displayName.charAt(0).toUpperCase()}</span>
-                    </span>
-                    <div className="sk-rowbody">
-                      <div className="sk-rowname">{displayName}</div>
-                      {description && <div className="sk-app-note">{description}</div>}
-                    </div>
-                  </div>
-                )
-              })}
-            </div>
-          </section>
-        )}
-        </div>
-      </div>
+            {skills !== null && !hasQuery && systemPromptApps.length > 0 && (
+              <Section title="Apps that extend the agent"
+                description="These installed apps add always-on instructions to the agent for as long as they stay installed. Start a new chat after installing or uninstalling one to be sure the agent is working from the latest set.">
+                <List className="sk-rows" label="Apps that extend the agent">
+                  {systemPromptApps.map((app) => {
+                    const displayName = installedAppDisplayName(app)
+                    const description = typeof app.description === 'string' ? app.description.trim() : ''
+                    return (
+                      <ListRow key={app.id} wrap title={displayName}
+                        lead={<AppIcon name={displayName} src={`/api/apps/${app.id}/icon?size=64`} size={34} />}
+                        subtitle={description ? <span className="sk-desc">{description}</span> : undefined} />
+                    )
+                  })}
+                </List>
+              </Section>
+            )}
+          </Stack>
+        </ContentContainer>
+      </AppShell>
 
       {catalogMounted && (
         <CatalogScreen
@@ -1841,6 +1492,7 @@ export default function SkillsApp({ appId, token }) {
           onInstalled={acceptInstalledSkill}
           onClose={closeCatalog}
           target={catalogTarget}
+          syncStatus={syncStatus}
         />
       )}
     </div>
