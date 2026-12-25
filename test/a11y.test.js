@@ -67,6 +67,7 @@ test(
         external: ['react', 'react-dom', 'react/jsx-runtime'],
         resolve: {
           alias: {
+            '@mobius/ui': join(nm, '../public/mobius-ui.js'),
             marked: join(workDir, 'marked-stub.mjs'),
             dompurify: join(workDir, 'dompurify-stub.mjs'),
           },
