@@ -108,8 +108,8 @@ const CSS = `
 
 .sk-root { position: relative; height: 100%; -webkit-user-select: text; user-select: text; }
 .sk-root button { -webkit-user-select: none; user-select: none; }
-/* A server's own message can come in several lines. */
-.m-alert__body { white-space: pre-wrap; }
+/* A server's own message can come in several lines, or hold a long address. */
+.m-alert__body { white-space: pre-wrap; overflow-wrap: anywhere; }
 .m-app.sk-cat { position: absolute; inset: 0; z-index: 10; }
 
 .sk-desc { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
@@ -175,6 +175,11 @@ function initialOnline() {
 function Meta({ items }) {
   return items.filter(Boolean).map((item, i) => <Fragment key={i}>{i ? ' · ' : ''}{item}</Fragment>)
 }
+
+// A skill's first heading is left out only when it is the title the screen shows.
+const mdClass = (parsed, title = parsed?.title) => (
+  parsed?.title === title && /^\s*#\s/.test(parsed?.content || '') ? 'sk-md sk-md--titled' : 'sk-md'
+)
 
 function thingsToKnow(compat) {
   return `${compat.caveats.length} ${compat.caveats.length === 1 ? 'thing' : 'things'} to know`
@@ -763,7 +768,7 @@ function CatalogScreen({ visible, authHeaders, existingSkills, canInstall, insta
               </ErrorState>
             ) : detailLoaded ? (
               canInstall ? (
-                <div className={parseSkill('SKILL.md', detailEntry.raw || '').title === detailName ? 'sk-md sk-md--titled' : 'sk-md'}
+                <div className={mdClass(parseSkill('SKILL.md', detailEntry.raw || ''), detailName)}
                   onClick={onDetailClick} dangerouslySetInnerHTML={{ __html: detailHtml }} />
               ) : (
                 <pre className="sk-md sk-plain">{parseSkill('SKILL.md', detailEntry.raw || '').content || ''}</pre>
@@ -1016,6 +1021,8 @@ export default function SkillsApp({ appId, token }) {
   const openSkill = (id) => surfaceNav.open({ kind: 'skill', id })
   const closeSkill = () => surfaceNav.close()
   const openCatalog = () => surfaceNav.open({ kind: 'catalog' })
+  // Browsing starts at the catalog list, not at a skill reviewed earlier.
+  const browseCatalogs = () => { setCatalogTarget(null); openCatalog() }
   const closeCatalog = () => surfaceNav.close()
   const openRegistrySkill = (skill) => {
     const source = {
@@ -1363,7 +1370,7 @@ export default function SkillsApp({ appId, token }) {
                 skillsMode === 'legacy' ? (
                   <pre className="sk-md sk-plain">{detailParsed?.content || currentContent.text || ''}</pre>
                 ) : (
-                  <div className="sk-md sk-md--titled" onClick={onDetailClick} dangerouslySetInnerHTML={{ __html: detailHtml }} />
+                  <div className={mdClass(detailParsed)} onClick={onDetailClick} dangerouslySetInnerHTML={{ __html: detailHtml }} />
                 )
               ) : (
                 <LoadingState />
@@ -1395,7 +1402,7 @@ export default function SkillsApp({ appId, token }) {
             ]} />}
             actions={<>
               <Tooltip content="Browse – look at the public skill catalogs">
-                <IconButton label="Browse skill catalogs" title={undefined} icon={<BookOpen />} onClick={openCatalog} />
+                <IconButton label="Browse skill catalogs" title={undefined} icon={<BookOpen />} onClick={browseCatalogs} />
               </Tooltip>
               <Tooltip content="Refresh – update the skills list">
                 <IconButton label="Refresh skills" title={undefined} icon={<ArrowRotateCw />} onClick={refresh} loading={refreshing} />
@@ -1420,7 +1427,7 @@ export default function SkillsApp({ appId, token }) {
             )}
 
             {skills !== null && skills.length === 0 && !hasQuery && (
-              <EmptyState icon={<ToolsSkills />} title="No skills yet" actions={<Button onClick={openCatalog}>Browse catalogs</Button>}>
+              <EmptyState icon={<ToolsSkills />} title="No skills yet" actions={<Button onClick={browseCatalogs}>Browse catalogs</Button>}>
                 Browse the public catalogs, or ask for a custom skill in whichever chat you choose.
               </EmptyState>
             )}
