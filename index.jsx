@@ -52,6 +52,7 @@ import {
   installability,
   searchCatalog,
   createCatalogIndexLoader,
+  refreshCatalogIndex,
 } from './catalog.js'
 
 // Skills — browse, read, and grow the agent's skills (the SKILL-style markdown
@@ -556,6 +557,7 @@ export function CatalogCard({ skill, desc, installed, busy, anyBusy, compat, can
 // survive closing and reopening it.
 function CatalogScreen({ visible, authHeaders, existingSkills, canInstall, installContractVersion, onInstalled, onClose, target }) {
   const [sources, setSources] = useState(DEFAULT_SOURCES)
+  const [sourcesReady, setSourcesReady] = useState(false)
   const [open, setOpen] = useState(null) // { source } | null = source list
   const [skillList, setSkillList] = useState(null)
   const [descs, setDescs] = useState({}) // dir -> { ...summary, raw } | 'loading' | 'failed'
@@ -601,6 +603,9 @@ function CatalogScreen({ visible, authHeaders, existingSkills, canInstall, insta
           if (cleaned.length) setSources(cleaned)
         })
         .catch(() => {})
+        .finally(() => setSourcesReady(true))
+    } else {
+      setSourcesReady(true)
     }
     return () => prefetcherRef.current?.cancel()
   }, [])
@@ -608,13 +613,10 @@ function CatalogScreen({ visible, authHeaders, existingSkills, canInstall, insta
   useEffect(() => {
     // Owner browsing is the natural freshness signal for the agent's cached
     // catalog index — fire-and-forget; the server's 24h gate absorbs repeats.
-    if (!visible || !canInstall) return
-    fetch('/api/skills/catalog-index/refresh', {
-      method: 'POST',
-      headers: { ...authHeaders, 'Content-Type': 'application/json' },
-      body: '{}',
-    }).catch(() => {})
-  }, [visible, canInstall])
+    // It waits for a saved source list so the index scans what the owner sees.
+    if (!visible || !canInstall || !sourcesReady) return
+    refreshCatalogIndex((...args) => fetch(...args), authHeaders, sources).catch(() => {})
+  }, [visible, canInstall, sourcesReady, sources])
 
   // The sources list, the card list, and the skill page all share this one
   // scroller, so a scrolled card list would otherwise bleed its offset into

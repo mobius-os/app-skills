@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  refreshCatalogIndex,
   DEFAULT_SOURCES,
   sourceKey,
   treeToSkills,
@@ -982,4 +983,17 @@ test('a different source configuration can still show its first partial registry
   const result = await loader.load({})
   assert.match(result.error.message, /failed for 1 source/)
   assert.deepEqual(committed.at(-1), ['new'])
+})
+
+test('a catalog refresh sends the catalogs the owner browses', async () => {
+  const sent = []
+  const fetchImpl = async (url, init) => { sent.push([url, init]); return { ok: true } }
+  const sources = [{ label: 'Mine', repo: 'o/r', path: 'skills', ref: 'main' }]
+  await refreshCatalogIndex(fetchImpl, { Authorization: 'Bearer t' }, sources)
+  await refreshCatalogIndex(fetchImpl, {})
+  assert.equal(sent[0][0], '/api/skills/catalog-index/refresh')
+  assert.equal(sent[0][1].method, 'POST')
+  assert.equal(sent[0][1].headers.Authorization, 'Bearer t')
+  assert.deepEqual(JSON.parse(sent[0][1].body), { sources })
+  assert.deepEqual(JSON.parse(sent[1][1].body), {})
 })
