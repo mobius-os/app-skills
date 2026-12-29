@@ -151,6 +151,17 @@ export function searchCatalog(items, query, existingIds = new Set(), max = 60) {
 const CATALOG_INDEX_URL = '/api/storage/shared/skills/catalog-index.md'
 const CATALOG_REFRESH_URL = '/api/skills/catalog-index/refresh'
 
+// Ask Möbius to rebuild the agent's catalog index from the catalogs the owner
+// browses. Möbius keeps the list, so a refresh that sends none (an agent's, or
+// the registry loader's) scans the same catalogs.
+export function refreshCatalogIndex(fetchImpl, headers, sources) {
+  return fetchImpl(CATALOG_REFRESH_URL, {
+    method: 'POST',
+    headers: { ...headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify(sources ? { sources } : {}),
+  })
+}
+
 async function fetchCatalogIndex(fetchImpl, headers) {
   const res = await fetchImpl(CATALOG_INDEX_URL, { headers })
   if (!res?.ok) throw new Error(`registry index ${res?.status}`)
