@@ -37,9 +37,9 @@ function frontendNodeModules() {
 
 const nm = frontendNodeModules()
 
-// The Install control is the first non-ghost `sk-btn` in the card's button row.
+// The Install control is the kit Button marked `sk-install` in the card's button row.
 function installButton(html) {
-  const m = html.match(/<button class="sk-btn"[^>]*>[\s\S]*?<\/button>/)
+  const m = html.match(/<button[^>]*class="[^"]*\bsk-install\b[^"]*"[^>]*>[\s\S]*?<\/button>/)
   assert.ok(m, 'expected an Install button')
   return m[0]
 }
@@ -63,6 +63,7 @@ test(
         external: ['react', 'react-dom', 'react/jsx-runtime'],
         resolve: {
           alias: {
+            '@mobius/ui': join(nm, '../public/mobius-ui.js'),
             marked: join(workDir, 'marked-stub.mjs'),
             dompurify: join(workDir, 'dompurify-stub.mjs'),
           },
